@@ -117,6 +117,9 @@ export interface ToolEntry {
 
   defer: ToolDefer
 
+  /** Runs in a process on this computer, outside Cherry's file handles, so file arguments must be absolute paths. */
+  needsLocalPaths?: boolean
+
   tool: Tool
 
   /** Materialize a request-scoped tool (for example, a model-specific input schema). */

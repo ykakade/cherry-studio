@@ -22,7 +22,7 @@
  *
  * `collectFileAttachments` builds the per-request allow-list `read_file` resolves
  * handles against (unique handles; the internal `fileEntryId` never reaches the
- * model).
+ * model, except inside a managed path when `announceLocalPaths` is set).
  */
 
 import { isAbortError } from '@ai-sdk/provider-utils'
@@ -45,6 +45,7 @@ import { extractDocumentText, noExtractableTextNote } from './attachmentTextExtr
 import { runAttachmentWorker } from './attachmentWorkerClient'
 import { collectComposerFileTokenIds, isActiveManagedFilePart } from './composerFileParts'
 import { materializeNativeFilePart } from './fileProcessor'
+import { localAttachmentPathsNote } from './localAttachmentPaths'
 
 const logger = loggerService.withContext('ai:attachmentRouting')
 
@@ -128,6 +129,8 @@ export interface PrepareChatContext {
   nativeSupport: NativeFileSupport
   /** Whether the model can call `read_file` (controls the overflow pointer wording). */
   isToolCapable: boolean
+  /** Follow each user message's attachments with their absolute paths, for MCP tools that run on this computer. */
+  announceLocalPaths?: boolean
   /** Shared token pool for inlined text. Absent → every file gets the flat page size. */
   budget?: AttachmentBudget
   /**
@@ -226,6 +229,7 @@ async function prepareChatMessage<T extends UIMessage>(
   if (!message.parts?.length) return message
 
   const kept: UIMessage['parts'] = []
+  const managedFiles: FileAttachmentRef[] = []
   const composerFileTokenIds = collectComposerFileTokenIds(message)
   const inlineNative = async (part: FileUIPart): Promise<boolean> => {
     const inlined = await materializeNativeFilePart(part)
@@ -280,6 +284,7 @@ async function prepareChatMessage<T extends UIMessage>(
     const ref = ctx.attachments.find((a) => a.fileEntryId === fileEntryId)
     const handle = ref?.handle ?? part.filename ?? 'file'
     const displayName = ref?.displayName ?? handle
+    managedFiles.push({ fileEntryId, handle, displayName })
     try {
       const bareExt = ((await application.get('FileManager').getById(fileEntryId)).ext ?? '').toLowerCase()
       const fileType = getFileTypeByExt(bareExt)
@@ -341,6 +346,11 @@ async function prepareChatMessage<T extends UIMessage>(
       logger.error('Failed to prepare attached file', error as Error, { messageId: message.id, displayName })
       kept.push(noteOf(handle))
     }
+  }
+
+  // User turns only: in an assistant turn the note would read as the model's own words.
+  if (ctx.announceLocalPaths && message.role === 'user' && managedFiles.length > 0) {
+    kept.push({ type: 'text', text: await localAttachmentPathsNote(managedFiles) })
   }
 
   return { ...message, parts: kept }

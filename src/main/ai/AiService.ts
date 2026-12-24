@@ -975,7 +975,8 @@ export class AiService extends BaseService {
       assistant,
       hookParts,
       nativeFileSupport,
-      fileAttachments
+      fileAttachments,
+      needsLocalPaths
     } = await this.buildAgentParamsFor(request, signal, extraFeatures, () => repairUsagePlugins.current ?? [])
     const usageContext = createCaptureContext({
       provider,
@@ -1007,6 +1008,7 @@ export class AiService extends BaseService {
       attachments: fileAttachments,
       nativeSupport: nativeFileSupport,
       isToolCapable: isFunctionCallingModel(model),
+      announceLocalPaths: needsLocalPaths,
       // A caller that owns its context (the gateway) manages its own window;
       // reshaping its attachments against ours would be guesswork.
       budget:

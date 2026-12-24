@@ -4,6 +4,8 @@ import { type JSONSchema7, type Tool } from 'ai'
 import { application } from '@application'
 import { loggerService } from '@logger'
 import type { McpInteractionContext } from '@main/ai/mcp/connections/McpConnection'
+import { mcpTransportKind } from '@main/ai/mcp/mcpTransportKind'
+import { attachmentPathHint } from '@main/ai/messages/localAttachmentPaths'
 import { registerMcpToolResources } from '@main/ai/messages/mcpToolResources'
 import { chatTool, bindExternalChatTool } from '@main/ai/toolApproval/chatGate'
 import { mcpServerService } from '@main/data/services/McpServerService'
@@ -67,7 +69,12 @@ function createMcpTool(mcpTool: McpTool, server: McpServer): Tool {
       })
 
       if (result.isError) {
-        throw new Error(mcpResultToTextSummary(result) || 'MCP tool call failed')
+        const message = mcpResultToTextSummary(result) || 'MCP tool call failed'
+        const hint =
+          mcpTransportKind(server) === 'stdio'
+            ? await attachmentPathHint(args, getRequestContext(options)?.fileAttachments ?? [])
+            : undefined
+        throw new Error(hint ? `${message}\n\n${hint}` : message)
       }
 
       const resources = getRequestContext(options)?.mcpToolResources
@@ -97,6 +104,7 @@ function toEntry(mcpTool: McpTool, server: McpServer): ToolEntry | undefined {
     namespaceLabel: `mcp:${server.name}`,
     description: mcpTool.description || mcpTool.name,
     defer: gate.needsApproval ? 'never' : 'auto',
+    needsLocalPaths: mcpTransportKind(server) === 'stdio',
     tool: createMcpTool(mcpTool, server),
     applies: (scope) => scope.mcpToolIds.has(mcpTool.id)
   }

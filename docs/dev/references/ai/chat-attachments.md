@@ -7,6 +7,7 @@ sources:
   - src/main/ai/messages/attachmentWorkerClient.ts
   - src/main/ai/messages/attachmentTextExtraction.ts
   - src/main/ai/messages/fileProcessor.ts
+  - src/main/ai/messages/localAttachmentPaths.ts
   - src/main/ai/runtime/aiSdk/params/nativeFileSupport.ts
   - src/main/ai/runtime/aiSdk/params/features/cherryInImageCompression.ts
   - src/main/ai/runtime/aiSdk/params/features/openaiVideo.ts
@@ -117,7 +118,7 @@ Decided per file part in `prepareChatMessages`
   degrades to a `[could not read this file].` note rather than dropping the
   file or failing the request.
 - **Non-native** → the file part is replaced by its extracted text (see the
-  cap below). The internal `fileEntryId` is never written into the prompt.
+  cap below).
 
 Only `fileEntryId`-backed (first-party chat) images enter the OCR path. Gateway /
 external file parts (no `fileEntryId`) are still eagerly materialized, but
@@ -191,6 +192,26 @@ session-scoped server. It writes only new paths inside the session workspace and
 never overwrites an existing file. No attachment state or write tools are added
 to the shared chat runtime or to ordinary Agents.
 
+## Local paths for MCP tools
+
+An MCP server that runs as a process on this computer cannot resolve a `read_file`
+handle. When the request offers a tool from a stdio server (`ToolEntry.needsLocalPaths`),
+`prepareChatMessages` ends each user message that has attachments with a list of their
+handles and absolute paths (`src/main/ai/messages/localAttachmentPaths.ts`). This is in
+addition to the native part or extracted text. The list is per message, so attaching
+another file does not change the earlier prompt prefix.
+
+- A file that is gone from disk is listed as unavailable, with an instruction to ask the
+  user to attach it again.
+- When a stdio tool returns an error and its arguments name an attachment without its
+  path, the error gains the correct path. This also covers attachments whose message was
+  folded away by compaction.
+- Requests with only remote (URL) or built-in MCP tools do not receive paths. Launch
+  type is the only signal: a stdio proxy to a remote service still counts as local.
+
+Decision record:
+[chat attachment paths for local MCP tools](../../../../.agents/notes/implemented/feature/2026-12-24-chat-attachment-paths-local-mcp.md).
+
 ## Extraction & OCR
 
 | Concern | Owner |
@@ -233,7 +254,8 @@ pass through inline, non-native PDFs go through extraction.
 ## Invariants
 
 - Content visibility never depends on a tool call.
-- `fileEntryId` never reaches the model (filename in, filename out).
+- `read_file` never exposes `fileEntryId` (filename in, filename out). The id reaches the model only as
+  part of a managed file's path, and only when a local MCP tool is active.
 - Native modalities keep provider-native handling.
 - Models not configured for image input never receive native image parts.
 - Per-turn context is bounded by the cap.

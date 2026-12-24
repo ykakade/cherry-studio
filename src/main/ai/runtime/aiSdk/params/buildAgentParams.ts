@@ -153,6 +153,8 @@ export interface BuiltAgentParams {
   /** Attachment routing inputs for `prepareChatMessages` (chat path). */
   nativeFileSupport: NativeFileSupport
   fileAttachments: FileAttachmentRef[]
+  /** A local MCP tool is active, so attachments must be announced with their absolute paths. */
+  needsLocalPaths: boolean
 }
 
 export async function buildAgentParams(input: BuildAgentParamsInput): Promise<BuiltAgentParams> {
@@ -229,26 +231,28 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
             : false,
           reasoningEffort: request.reasoningEffort ?? assistant?.settings.reasoning_effort
         })
-  const { tools, deferredEntries, citableTools, mcpToolIds, mcpResourceServerIds, mcpServerIds } = toolSignals
-    ? await resolveTools(
-        request,
-        assistant,
-        model,
-        hasFileAttachments,
-        knowledgeBaseIds,
-        webToolRoutes,
-        toolSignals,
-        hasPersistedOutputs,
-        canOffloadToolOutputs
-      )
-    : {
-        tools: request.contextOwner === 'caller' && !request.disableTools ? request.callOverrides?.tools : undefined,
-        deferredEntries: [] as ToolEntry[],
-        citableTools: [],
-        mcpToolIds: new Set<string>(),
-        mcpResourceServerIds: new Set<string>(),
-        mcpServerIds: new Set<string>()
-      }
+  const { tools, deferredEntries, citableTools, mcpToolIds, mcpResourceServerIds, mcpServerIds, needsLocalPaths } =
+    toolSignals
+      ? await resolveTools(
+          request,
+          assistant,
+          model,
+          hasFileAttachments,
+          knowledgeBaseIds,
+          webToolRoutes,
+          toolSignals,
+          hasPersistedOutputs,
+          canOffloadToolOutputs
+        )
+      : {
+          tools: request.contextOwner === 'caller' && !request.disableTools ? request.callOverrides?.tools : undefined,
+          deferredEntries: [] as ToolEntry[],
+          citableTools: [],
+          mcpToolIds: new Set<string>(),
+          mcpResourceServerIds: new Set<string>(),
+          mcpServerIds: new Set<string>(),
+          needsLocalPaths: false
+        }
   const hasFunctionTools = tools !== undefined && Object.keys(tools).length > 0
   const finalWebToolRoutes = finalizeWebToolRoutes(webToolRoutes, model, provider, hasFunctionTools)
   const capabilities = assistant
@@ -477,7 +481,8 @@ export async function buildAgentParams(input: BuildAgentParamsInput): Promise<Bu
     options,
     hookParts,
     nativeFileSupport,
-    fileAttachments
+    fileAttachments,
+    needsLocalPaths
   }
 }
 
@@ -643,6 +648,7 @@ export async function resolveTools(
   mcpToolIds: ReadonlySet<string>
   mcpResourceServerIds: ReadonlySet<string>
   mcpServerIds: ReadonlySet<string>
+  needsLocalPaths: boolean
 }> {
   const { mcpToolIds, mcpResourceServerIds, hasAnyKnowledgeBase, browserEnabled, computerUseEnabled, genUiEnabled } =
     signals ?? (await resolveRequestToolSignals(request, assistant))
@@ -709,7 +715,8 @@ export async function resolveTools(
     mcpServerIds: new Set([
       ...mcpResourceServerIds,
       ...activeEntries.flatMap((entry) => (entry.namespace.startsWith('mcp:') ? [entry.namespace.slice(4)] : []))
-    ])
+    ]),
+    needsLocalPaths: activeEntries.some((entry) => entry.needsLocalPaths)
   }
 }
 
