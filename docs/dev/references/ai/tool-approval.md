@@ -578,6 +578,12 @@ Main records the input in `toolApproval/mcpApproval.ts`. A changed input or
 a different `updatedInput` invalidates the answer. The Claude adapter returns
 the checked input to the SDK.
 
+The built-in tools that create or configure an Agent or Assistant have one exception. When the
+user approves the card, `prepareAgentConfigApproval` adds a one-use `cherryApprovalExecution`
+token that names the plan shown on the card. Both the Claude and the Pi gate accept this token
+only if every other field is unchanged (`toolApproval/configExecution.ts`). The grant then
+covers the input with the token, so a call that drops or replaces the token does not run.
+
 Pi file-tool cards preserve native `path`, `oldText` and `newText` fields or
 map them cleanly through canonical/fallback projection in
 `src/renderer/components/chat/messages/tools/model/projectToolCall.ts`. This presentation
@@ -672,7 +678,7 @@ The complete `allowedTools` list also includes `TaskCreate`, `TaskGet`,
 | Accept Edits | Native edits escalated by the SDK require a response. MCP tools retain their saved choice. |
 | No interactive responder | Manual calls that require a response are denied even for background agents. |
 | `disabledTools` | Applies to discovery and warm calls, including aliases and wildcards. |
-| Explicit `updatedInput` | A changed MCP argument invalidates the grant. Other tool types have their own validation. |
+| Explicit `updatedInput` | A changed MCP argument invalidates the grant, except the host's token on [configuration tools](#approved-arguments). Other tool types have their own validation. |
 | OAuth authentication challenge | The URL transport can resend a request rejected before acceptance after credentials are reloaded or authorization completes, within the same approval (`src/main/ai/mcp/connections/ExternalMcpConnection.ts:260`). |
 
 ## Shared built-in tool guards

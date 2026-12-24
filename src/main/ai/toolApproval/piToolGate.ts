@@ -26,6 +26,7 @@ import type { AgentPermissionMode } from '@shared/data/api/schemas/agents'
 
 import { PI_TRANSPORT } from '../runtime/piDurable/PiMessageMetadata'
 import type { AgentRuntimeEvent } from '../runtime/types'
+import { isConfigExecutionInput } from './configExecution'
 import { liveExternalToolAccess, sessionToolAccess, unavailableMcpTool, watchMcpRevocation } from './mcpAccess'
 import { authorizeNativeTool, type NativeToolCategory, type NativeToolFacts } from './nativeDecision'
 import { inspectShellCommand } from './nativeInspection'
@@ -438,7 +439,13 @@ export function createPiInteractionPorts(
         if (answer.kind === 'denied' || answer.kind === 'unavailable') return answer
         if (answer.kind === 'granted' && answer.binding !== binding) return changed()
         if (answer.kind === 'granted' && answer.args !== undefined) updated = recordSchema.parse(answer.args)
-        if (target && updated && !isDeepStrictEqual(updated, input)) return changed()
+        if (
+          target &&
+          updated &&
+          !isDeepStrictEqual(updated, input) &&
+          (external || !isConfigExecutionInput(target.serverId, target.name, input, updated))
+        )
+          return changed()
         const current = await evaluate(updated ?? input)
         if (!current) return changed()
         if (current.decision.kind === 'block') return current.decision
@@ -454,19 +461,20 @@ export function createPiInteractionPorts(
       }
     }
     if (target) {
+      const granted = updated ?? input
       const calls = pending.get(call.signal) ?? new Map<string, DispatchCheck>()
       pending.set(call.signal, calls)
       calls.set(callKey(call.thread, call.key), async (actual: Target, args: unknown) => {
         if (target !== actual) throw new Error(changed().reason)
-        const current = await evaluate(input)
+        const current = await evaluate(granted)
         if (
           !current ||
           current.decision.kind === 'block' ||
           current.signature !== approved.signature ||
-          !isDeepStrictEqual(input, args)
+          !isDeepStrictEqual(granted, args)
         )
           throw new Error(changed().reason)
-        return input
+        return granted
       })
     }
     return updated ? { kind: 'granted', args: updated } : { kind: 'granted' }

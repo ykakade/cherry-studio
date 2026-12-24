@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -1025,6 +1026,18 @@ describe('desktop facts and approvals through the shared behavior gate', () => {
       const pending = handler(toolEvent(restricted, { path: 'first' }), extCtx)
       await flush()
       toolApprovalRegistry.dispatch(emitted[0].request.approvalId, { approved: true, updatedInput: { path: 'second' } })
+      await expect(pending).resolves.toMatchObject({ block: true })
+    })
+
+    // Catches an execution token widening the input of a tool that has no approved configuration plan.
+    it('rejects an execution token on a tool that does not change configuration', async () => {
+      const { handler, emitted } = buildGate({ accessFor })
+      const pending = handler(toolEvent(restricted, { path: 'first' }), extCtx)
+      await flush()
+      toolApprovalRegistry.dispatch(emitted[0].request.approvalId, {
+        approved: true,
+        updatedInput: { path: 'first', cherryApprovalExecution: randomUUID() }
+      })
       await expect(pending).resolves.toMatchObject({ block: true })
     })
 

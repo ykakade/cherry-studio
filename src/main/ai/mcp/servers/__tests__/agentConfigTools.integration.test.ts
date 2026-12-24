@@ -3,13 +3,16 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { McpServer } from '@modelcontextprotocol/server'
+import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import { setupTestDatabase } from '@test-helpers/db'
+import { callKeyOf } from '@test-helpers/piTestSupport'
 import { MockApplicationUtils } from '@test-mocks/main/application'
 import { MockMainPreferenceServiceUtils } from '@test-mocks/main/PreferenceService'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { application } from '@application'
+import { runtimeId } from '@cherrystudio/agent-runtime'
 import { agentGlobalSkillTable } from '@data/db/schemas/agentGlobalSkill'
 import { fileEntryTable } from '@data/db/schemas/file'
 import { knowledgeBaseTable } from '@data/db/schemas/knowledge'
@@ -23,7 +26,11 @@ import { agentWorkspaceService } from '@data/services/AgentWorkspaceService'
 import { assistantDataService } from '@data/services/AssistantService'
 import { prepareAgentConfigApproval, previewAgentConfigChange } from '@main/ai/agents/agentConfigTool'
 import { resolveAgentCapabilities } from '@main/ai/agents/builtin/builtinAgentCapabilities'
+import { decisionToPermissionResult } from '@main/ai/runtime/claudeCode/ToolApprovalRegistry'
+import { createDurableMcp } from '@main/ai/runtime/piDurable/durableMcp'
 import { WORKSPACE_HOST_TOOL_NAMES } from '@main/ai/toolApproval/assistantToolNames'
+import { createClaudeGate } from '@main/ai/toolApproval/claudeGate'
+import { createPiInteractionPorts } from '@main/ai/toolApproval/piToolGate'
 import { toolApprovalRegistry } from '@main/ai/toolApproval/ToolApprovalRegistry'
 import { BUILTIN_AGENT_ROLE, CHERRY_SUPPORT_AGENT_ID, isProtectedBuiltinAgentRole } from '@shared/ai/builtinAgent'
 import type { AgentEntity } from '@shared/data/api/schemas/agents'
@@ -896,6 +903,165 @@ describe('Agent create and configure tools', () => {
       expect(
         previewAgentConfigChange(pendingApproval('mcp__cherry_tools__config_update', { emoji: '🐼' }, session.id))
       ).toEqual({ ok: true, summary: ['Avatar: 🦊 → 🐼'] })
+    })
+  })
+
+  describe('approved on the card of a live runtime', () => {
+    const INTERACTIVE = { currentTurn: 'interactive', userResponse: 'stream' } as const
+    type Input = Record<string, string>
+    type Edit = (input: Record<string, unknown>) => Record<string, unknown>
+    type Outcome = { blocked: string } | { isError: boolean }
+
+    /** Allow on the card, as `respondToolApproval` settles it: the host replaces the input with its own. */
+    function allow(approvalId: string, edit: Edit) {
+      expect(previewAgentConfigChange(approvalId).ok).toBe(true)
+      const { decision, executionInput } = prepareAgentConfigApproval(approvalId, { approved: true })
+      toolApprovalRegistry.dispatch(approvalId, { ...decision, updatedInput: edit(executionInput!()) })
+    }
+
+    async function runOnPi(sessionId: string, tool: string, input: Input, edit: Edit, sent: Edit): Promise<Outcome> {
+      const createServer = cherryToolsServer('self', sessionId)
+      const bridge = await createDurableMcp({
+        workspace: {
+          id: 'workspace',
+          name: 'workspace',
+          connect: async (transport) => serveStdio(createServer, { transport })
+        }
+      })
+      try {
+        const thread = runtimeId<'thread'>('root')
+        const key = callKeyOf('task')
+        const { signal } = new AbortController()
+        const { approvals } = createPiInteractionPorts({
+          root: () => thread,
+          approval: {
+            sessionId,
+            workspacePath: agentsDataDir,
+            agentDataPath: agentsDataDir,
+            additionalReadOnlyRoots: [],
+            getPermissionMode: () => 'default',
+            getInteractionState: () => INTERACTIVE,
+            isDisabled: () => false,
+            mcp: bridge.metadata,
+            mountedServers: new Set(['workspace'])
+          },
+          toolCallIdentity: async () => ({ toolCallId: 'call' }),
+          emit: (event) => {
+            if (event.type === 'tool-approval-request') allow(event.request.approvalId, edit)
+          }
+        })
+        const name = `mcp__workspace__${tool}`
+        const answer = await approvals.authorize(
+          { tool: name, thread, key, args: input, nested: false, signal },
+          async () => false,
+          (ask) => ask()
+        )
+        if (answer.kind !== 'granted') return { blocked: 'reason' in answer ? answer.reason : answer.kind }
+        const definition = bridge.extension.tools!.find((entry) => entry.name === name)!
+        const args = sent((answer.args ?? input) as Record<string, unknown>)
+        const result = await definition
+          .execute(args, { conversationId: thread, taskId: key } as never, { abortSignal: signal } as never)
+          .catch((error: Error) => ({ blocked: error.message }))
+        return 'blocked' in result ? result : { isError: (result as { isError?: boolean }).isError === true }
+      } finally {
+        await bridge.close()
+      }
+    }
+
+    async function runOnClaude(
+      sessionId: string,
+      tool: string,
+      input: Input,
+      edit: Edit,
+      sent: Edit
+    ): Promise<Outcome> {
+      const gate = createClaudeGate(new Set(['workspace']))
+      const snapshot = { getPermissionMode: () => 'default', isDisabled: () => false, mcpIdentity: () => undefined }
+      const canUseTool = gate.wrap(
+        async () => {
+          throw new Error('Unexpected native fallback')
+        },
+        decisionToPermissionResult,
+        sessionId,
+        () => snapshot as never,
+        () => INTERACTIVE,
+        () => (request) => allow(request.approvalId, edit)
+      )
+      const { signal } = new AbortController()
+      const permission = await canUseTool(`mcp__workspace__${tool}`, input, {
+        signal,
+        toolUseID: 'call',
+        requestId: 'request'
+      })
+      if (permission?.behavior !== 'allow') return { blocked: permission?.message ?? 'no answer' }
+      const args = sent(permission.updatedInput!)
+      try {
+        gate.consume('workspace', tool, args, { 'claudecode/toolUseId': 'call' }, signal)
+      } catch (error) {
+        return { blocked: (error as Error).message }
+      }
+      const result = await callBuiltinTool(cherryToolsServer('self', sessionId), tool, args)
+      return { isError: result.isError === true }
+    }
+
+    const unchanged: Edit = (input) => input
+    const runtimes = [
+      ['Pi Durable', runOnPi],
+      ['Claude Code', runOnClaude]
+    ] as const
+
+    describe.each(runtimes)('%s', (_name, run) => {
+      it('creates the approved Agent', async () => {
+        seedAgent('self')
+        const input = { name: 'Reviewer', instructions: 'Review the diff.' }
+
+        await expect(run(createSession('self').id, 'agent_create', input, unchanged, unchanged)).resolves.toEqual({
+          isError: false
+        })
+        expect(liveAgents().map((agent) => agent.name)).toEqual(['Reviewer', 'Agent self'])
+      })
+
+      it('creates the approved Assistant', async () => {
+        seedAgent('self')
+        const input = { name: 'Translator', prompt: 'Translate.' }
+
+        await expect(run(createSession('self').id, 'assistant_create', input, unchanged, unchanged)).resolves.toEqual({
+          isError: false
+        })
+        expect(assistantDataService.list({ page: 1, limit: 100 }).items[0]).toMatchObject({ name: 'Translator' })
+      })
+
+      it('applies the approved change to its own settings', async () => {
+        seedAgent('self')
+        const input = { instructions: 'New instructions' }
+
+        await expect(run(createSession('self').id, 'config_update', input, unchanged, unchanged)).resolves.toEqual({
+          isError: false
+        })
+        expect(agentService.getAgent('self')?.instructions).toBe('New instructions')
+      })
+
+      // Catches a grant that trusts any input once it carries an execution token.
+      it.each<[string, Edit, Edit]>([
+        ['the answer changes a field', (input) => ({ ...input, instructions: 'Other' }), unchanged],
+        ['the answer adds a field', (input) => ({ ...input, permissionMode: 'auto' }), unchanged],
+        ['the answer carries a malformed token', (input) => ({ ...input, cherryApprovalExecution: 1 }), unchanged],
+        ['the call changes a field', unchanged, (input) => ({ ...input, instructions: 'Other' })],
+        [
+          'the call swaps the token',
+          unchanged,
+          (input) => ({ ...input, cherryApprovalExecution: '00000000-0000-4000-8000-000000000000' })
+        ],
+        ['the call drops the token', unchanged, ({ cherryApprovalExecution: _, ...input }) => input]
+      ])('blocks the call when %s', async (_case, edit, sent) => {
+        seedAgent('self')
+        const input = { instructions: 'New instructions' }
+
+        await expect(run(createSession('self').id, 'config_update', input, edit, sent)).resolves.toEqual({
+          blocked: expect.stringContaining('approval context changed')
+        })
+        expect(agentService.getAgent('self')?.instructions).toBe('Original instructions')
+      })
     })
   })
 })

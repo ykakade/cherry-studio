@@ -183,14 +183,14 @@ export function createClaudeGate(mounted: ReadonlySet<string>) {
         const answer = await prior.result
         return signal.aborted || JSON.stringify(normalizeArgs(input)) !== original ? deny(changed) : answer
       }
-      const grantFrom = (reviewed: { server?: string; tool?: string }, fromApproval: boolean) => {
+      const grantFrom = (reviewed: { server?: string; tool?: string }, fromApproval: boolean, granted = args) => {
         if (!reviewed.server || !reviewed.tool) return
         const approvedMode = snapshot()?.getPermissionMode()
         issueGrant(id, {
           server: reviewed.server,
           tool: reviewed.tool,
-          args,
-          original,
+          args: granted,
+          original: JSON.stringify(granted),
           fromApproval,
           approvedMode,
           recheck: () => readReviewed(false)?.decision
@@ -226,7 +226,7 @@ export function createClaudeGate(mounted: ReadonlySet<string>) {
         if (!finalReviewed?.server || !finalReviewed.tool || finalReviewed.decision.kind === 'block') {
           return deny(finalReviewed?.decision.kind === 'block' ? finalReviewed.decision.reason : changed)
         }
-        grantFrom(finalReviewed, !answer.reevaluated)
+        grantFrom(finalReviewed, !answer.reevaluated, answer.updatedInput)
         return permission
       })
       pending.set(id, { binding, result })

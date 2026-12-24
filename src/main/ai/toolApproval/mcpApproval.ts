@@ -2,10 +2,12 @@ import { randomUUID } from 'node:crypto'
 
 import { isAgentMcpToolDisabled } from '@shared/ai/tools/cherryToolIdentity'
 import { resolveMcpSourceSkillAccess } from '@shared/ai/tools/mcpSourcePolicy'
+import { parseFunctionCallToolName } from '@shared/ai/tools/mcpToolName'
 import type { AgentPermissionMode } from '@shared/data/api/schemas/agents'
 import type { McpServer } from '@shared/data/types/mcpServer'
 
 import type { AgentRuntimeToolApprovalRequest } from '../runtime/types'
+import { isConfigExecutionInput } from './configExecution'
 import { sessionToolAccess, unavailableMcpTool, watchMcpRevocation } from './mcpAccess'
 import { toolApprovalRegistry, type DispatchDecision } from './ToolApprovalRegistry'
 import { authorizeTool, type ApprovalDecision } from './toolDecision'
@@ -75,10 +77,15 @@ export async function waitForMcpApproval(
     const answer = await promise
     if (!answer.approved) return answer
     const next = current()
+    const { updatedInput = input } = answer
+    const parts = externalId ? undefined : parseFunctionCallToolName(toolName)
+    const inputAccepted =
+      JSON.stringify(updatedInput) === original ||
+      (!!parts && isConfigExecutionInput(parts.serverPart, parts.toolPart, input, updatedInput))
     if (
       !next ||
       next.kind === 'block' ||
-      JSON.stringify(answer.updatedInput ?? input) !== original ||
+      !inputAccepted ||
       (answer.reevaluated ? next.kind !== 'allow' : mode() !== pendingMode)
     )
       return { approved: false, reason: next?.kind === 'block' ? next.reason : changed }
