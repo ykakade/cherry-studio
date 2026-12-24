@@ -7,6 +7,7 @@ import { AssistantAvatarImage, AvatarGlyph } from '@renderer/components/Avatar/A
 import { useAgents } from '@renderer/hooks/agent/useAgent'
 import { useTextOverflow } from '@renderer/hooks/useTextOverflow'
 import { getAgentAvatarFromConfiguration } from '@renderer/utils/agent'
+import { reasoningEffortLabel } from '@renderer/utils/reasoning'
 import { cn } from '@renderer/utils/style'
 import { deriveCherryIpAvatar } from '@shared/utils/cherryIpAvatar'
 
@@ -62,6 +63,16 @@ export function SubagentTaskRow({
   const role = nonEmptyString(subagent?.subagentType ?? args.subagent_type)
   const fallback = deriveCherryIpAvatar(toolCallId || title)
   const requestedModel = nonEmptyString(subagent?.model) ?? nonEmptyString(args.model)
+  const requestedEffort = nonEmptyString(args.reasoning_effort)
+  const requestedSettings = [
+    requestedModel && t('message.tools.subagent.requestedModel', { model: requestedModel }),
+    requestedEffort &&
+      t('message.tools.subagent.requestedReasoning', { effort: reasoningEffortLabel(requestedEffort, t) }),
+    typeof args.temperature === 'number' &&
+      t('message.tools.subagent.requestedTemperature', { temperature: args.temperature })
+  ]
+    .filter(Boolean)
+    .join(' · ')
   const running = status === 'streaming' || status === 'invoking'
   const stopped = status === 'cancelled'
   const failed = hasError || status === 'error'
@@ -99,9 +110,9 @@ export function SubagentTaskRow({
         <span ref={titleRef} className={cn('min-w-0 flex-1 truncate text-left', working && 'text-muted-foreground')}>
           {title}
         </span>
-        {requestedModel && (
-          <span className="max-w-[55%] truncate text-xs text-muted-foreground" title={requestedModel}>
-            {t('message.tools.subagent.requestedModel', { model: requestedModel })}
+        {requestedSettings && (
+          <span className="max-w-[55%] truncate text-xs text-muted-foreground" title={requestedSettings}>
+            {requestedSettings}
           </span>
         )}
         {status === 'done' && !failed && !canonicalTool?.turnEnded ? (

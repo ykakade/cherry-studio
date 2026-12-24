@@ -3759,6 +3759,8 @@
   "message.tools.status.success": "Thành công",
   "message.tools.streaming": "Đang truyền",
   "message.tools.subagent.requestedModel": "Mô hình được yêu cầu: {{model}}",
+  "message.tools.subagent.requestedReasoning": "Mức suy luận được yêu cầu: {{effort}}",
+  "message.tools.subagent.requestedTemperature": "Nhiệt độ được yêu cầu: {{temperature}}",
   "message.tools.subagentControl.interrupt": "Ngắt agent phụ",
   "message.tools.subagentControl.list": "Liệt kê agent phụ",
   "message.tools.subagentControl.message": "Nhắn cho agent phụ",

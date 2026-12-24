@@ -199,6 +199,8 @@ describe('AgentExecutionTimeline', () => {
     'library.type.assistant': 'Assistant',
     'settings.tool.file_processing.features.document_to_markdown.title': 'Doc Parsing',
     'message.tools.subagent.requestedModel': 'Requested model: {{model}}',
+    'message.tools.subagent.requestedReasoning': 'Requested reasoning: {{effort}}',
+    'message.tools.subagent.requestedTemperature': 'Requested temperature: {{temperature}}',
     'message.tools.subagentControl.message': 'Message subagent',
     'message.tools.subagentControl.wait': 'Wait for subagent',
     'message.tools.subagentControl.resume': 'Resume subagent',
@@ -1329,6 +1331,25 @@ describe('AgentExecutionTimeline', () => {
         })
       }
     )
+
+    it('shows the reasoning effort and temperature a call sets for its subagent', () => {
+      mockMessageListActions.mockReturnValue({ openAgentToolFlow: vi.fn() })
+      render(
+        <AgentExecutionTimeline
+          view={createToolResponse({
+            tool: { id: 'Agent', name: 'Agent', description: 'Run subagent', type: 'provider' },
+            status: 'done',
+            arguments: { description: 'Summarize', reasoning_effort: 'none', temperature: 0 }
+          })}
+        />
+      )
+      const row = screen.getByRole('button', { name: /Summarize/ })
+      expect(
+        within(row).getByText(
+          'Requested reasoning: assistants.settings.reasoning_effort.off · Requested temperature: 0'
+        )
+      ).toBeVisible()
+    })
 
     it('shows child progress after its launch tool returns and opens the same right-pane flow', async () => {
       const openAgentToolFlow = vi.fn()

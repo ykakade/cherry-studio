@@ -3759,6 +3759,8 @@
   "message.tools.status.success": "Επιτυχία",
   "message.tools.streaming": "Ροή",
   "message.tools.subagent.requestedModel": "Ζητούμενο μοντέλο: {{model}}",
+  "message.tools.subagent.requestedReasoning": "Ζητούμενη συλλογιστική: {{effort}}",
+  "message.tools.subagent.requestedTemperature": "Ζητούμενη θερμοκρασία: {{temperature}}",
   "message.tools.subagentControl.interrupt": "Διακοπή υπο-πράκτορα",
   "message.tools.subagentControl.list": "Λίστα υπο-πρακτόρων",
   "message.tools.subagentControl.message": "Μήνυμα προς υπο-πράκτορα",

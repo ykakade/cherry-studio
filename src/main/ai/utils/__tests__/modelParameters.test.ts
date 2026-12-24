@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest'
 
 import type { SamplingSettings } from '@main/ai/types'
 import type { AssistantSettings } from '@shared/data/types/assistant'
-import { MODEL_CAPABILITY } from '@shared/data/types/model'
+import { type Model, MODEL_CAPABILITY } from '@shared/data/types/model'
 
 import { makeAssistant as makeAssistantBase, makeModel } from '../../__tests__/fixtures'
 import {
   adjustMaxOutputTokensForReasoning,
   filterStandardParams,
   getTemperature,
+  getTemperatureSupport,
   getTopP,
   stripUnsupportedModelParams
 } from '../modelParameters'
@@ -16,6 +17,7 @@ import {
 const OMIT_REASONING = { kind: 'omit' } as const
 const OFF_REASONING = { kind: 'off' } as const
 const EFFORT_REASONING = { kind: 'effort' } as const
+const PARAMETERS = { maxTokens: true, stopSequences: true, systemMessage: true }
 const NO_BUDGET = { budgetTokens: undefined }
 
 // modelParameters tests treat `enableTemperature: true` as the baseline,
@@ -24,6 +26,28 @@ const NO_BUDGET = { budgetTokens: undefined }
 function makeSampling(settings: Partial<AssistantSettings> = {}): SamplingSettings {
   return makeAssistantBase({ settings: { enableTemperature: true, ...settings } }).settings
 }
+
+describe('getTemperatureSupport', () => {
+  it.each([
+    ['openai::gpt-4o', {}, { min: 0, max: 2, needsReasoningOff: false }],
+    [
+      'openai::ranged',
+      { parameterSupport: { ...PARAMETERS, temperature: { supported: true, range: { min: 0.1, max: 1.5 } } } },
+      { min: 0.1, max: 1.5, needsReasoningOff: false }
+    ],
+    ['openai::fixed', { parameterSupport: { ...PARAMETERS, temperature: { supported: false } } }, undefined],
+    [
+      'anthropic::claude-sonnet-4-5',
+      { capabilities: [MODEL_CAPABILITY.REASONING] },
+      { min: 0, max: 1, needsReasoningOff: true }
+    ],
+    ['anthropic::claude-sonnet-5', {}, undefined]
+  ])('reports what %s accepts', (id, patch, expected) => {
+    expect(
+      getTemperatureSupport(makeModel({ id: id as Model['id'], providerId: id.split('::')[0], ...patch }))
+    ).toEqual(expected)
+  })
+})
 
 describe('stripUnsupportedModelParams', () => {
   it('removes fixed-sampling Claude overrides from every request container without mutating inputs', () => {

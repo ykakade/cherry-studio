@@ -2145,6 +2145,105 @@ describe('desktop Pi Durable connection', () => {
     }
   })
 
+  // Catches overrides reaching the parent or a plain sibling, live or once recovery registers checkpointed names again.
+  it('keeps the reasoning effort and temperature of one subagent apart from its parent and sibling across recovery', async () => {
+    sharedHosts()
+    snapshot.model = {
+      ...snapshot.model,
+      capabilities: ['function-call', 'reasoning'],
+      reasoning: { selectableEfforts: ['none', 'high'] }
+    }
+    const gateway = await vi.importActual<typeof GatewayBinding>('./gatewayModelBinding')
+    mocks.binding.mockImplementation(gateway.createPiGatewayModelBinding)
+    const requests: { child: boolean; effort?: string; temperature?: number | null }[] = []
+    const childrenHeld = Promise.withResolvers<void>()
+    let restored = false
+    const transport = application.get('ApiGatewayService')
+    const routes = transport.createAgentObjectTransports
+    const unexpectedProtocol = async (): Promise<never> => {
+      throw new Error('Expected an OpenAI Chat Completions request')
+    }
+    transport.createAgentObjectTransports = (request) => ({
+      'openai-responses': unexpectedProtocol,
+      'anthropic-messages': unexpectedProtocol,
+      'google-generative-ai': unexpectedProtocol,
+      'openai-completions': async (body, { signal }) => {
+        const child = !JSON.stringify(body.messages.filter(({ role }) => role === 'user')).includes('delegate')
+        requests.push({ child, effort: request.reasoningEffort, temperature: body.temperature })
+        const spawns = requests.length === 1
+        if (!spawns && !restored) {
+          if (requests.length === 3) childrenHeld.resolve()
+          await new Promise<never>((_resolve, reject) => {
+            signal!.throwIfAborted()
+            signal!.addEventListener('abort', () => reject(signal!.reason), { once: true })
+          })
+        }
+        const spawn = (index: number, overrides: object) => ({
+          index,
+          id: `spawn-${index}`,
+          type: 'function' as const,
+          function: {
+            name: 'subagent',
+            arguments: JSON.stringify({ description: 'summarize', prompt: 'child work', ...overrides })
+          }
+        })
+        return {
+          status: 200,
+          headers: new Headers(),
+          events: (async function* () {
+            yield {
+              id: uuid(),
+              object: 'chat.completion.chunk',
+              created: 1,
+              model: body.model,
+              choices: [
+                {
+                  index: 0,
+                  delta: spawns
+                    ? {
+                        role: 'assistant',
+                        tool_calls: [spawn(0, { reasoning_effort: 'none', temperature: 0.2 }), spawn(1, {})]
+                      }
+                    : { role: 'assistant', content: 'answer' },
+                  finish_reason: spawns ? 'tool_calls' : 'stop'
+                }
+              ]
+            }
+          })()
+        }
+      }
+    })
+    const parentRequest = { child: false, effort: 'high', temperature: undefined }
+    const plainRequest = { ...parentRequest, child: true }
+    const childRequest = { child: true, effort: 'none', temperature: 0.2 }
+    const children = () => requests.filter(({ child }) => child).toSorted((a, b) => a.effort!.localeCompare(b.effort!))
+    try {
+      input = { ...input, reasoningEffort: 'high' }
+      const first = await connect()
+      await first.connection.send({ message: message('delegate') })
+      await childrenHeld.promise
+      expect(requests[0]).toEqual(parentRequest)
+      expect(children()).toEqual([plainRequest, childRequest])
+      await first.connection.close()
+
+      requests.length = 1
+      restored = true
+      const events: AgentRuntimeEvent[] = []
+      mocks.adopt.mockImplementation((_input, _context, connection: PiDurableRuntimeConnection) => {
+        connections.push(connection)
+        void (async () => {
+          for await (const event of connection.events) events.push(event)
+        })()
+      })
+      await driver.recoverWork()
+      await done(events, CHILD_WAIT.timeout)
+      expect(children()).toEqual([plainRequest, childRequest])
+      expect(requests.slice(1).filter(({ child }) => !child)).toEqual([parentRequest])
+    } finally {
+      transport.createAgentObjectTransports = routes
+    }
+  })
+
   function message(text: string) {
     return messages.saveMessage({
       sessionId: input.sessionId,

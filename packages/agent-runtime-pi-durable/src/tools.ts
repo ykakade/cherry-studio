@@ -36,6 +36,8 @@ interface PiSubagentInput {
   fork?: boolean
   background?: boolean
   model?: string
+  reasoning_effort?: string
+  temperature?: number
 }
 
 interface PiMessageSubagentInput {

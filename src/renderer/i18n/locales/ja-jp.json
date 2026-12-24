@@ -3759,6 +3759,8 @@
   "message.tools.status.success": "成功",
   "message.tools.streaming": "ストリーミング",
   "message.tools.subagent.requestedModel": "リクエストされたモデル: {{model}}",
+  "message.tools.subagent.requestedReasoning": "リクエストされた推論レベル: {{effort}}",
+  "message.tools.subagent.requestedTemperature": "リクエストされた温度: {{temperature}}",
   "message.tools.subagentControl.interrupt": "サブエージェントを中断",
   "message.tools.subagentControl.list": "サブエージェントを一覧表示",
   "message.tools.subagentControl.message": "サブエージェントに送信",

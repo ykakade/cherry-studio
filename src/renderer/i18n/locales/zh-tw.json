@@ -3759,6 +3759,8 @@
   "message.tools.status.success": "成功",
   "message.tools.streaming": "串流",
   "message.tools.subagent.requestedModel": "請求的模型：{{model}}",
+  "message.tools.subagent.requestedReasoning": "請求的思考強度：{{effort}}",
+  "message.tools.subagent.requestedTemperature": "請求的溫度：{{temperature}}",
   "message.tools.subagentControl.interrupt": "中斷子智能體",
   "message.tools.subagentControl.list": "列出子智能體",
   "message.tools.subagentControl.message": "向子智能體發送訊息",

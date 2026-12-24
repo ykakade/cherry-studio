@@ -63,6 +63,11 @@ const optionalGoalId = (value: JsonValue | undefined): boolean =>
   value === undefined || value === null || typeof value === 'string'
 const isOptionalMember = (value: JsonValue | undefined, members: object): boolean =>
   value === undefined || isMember(value, members)
+const isParameters = (value: JsonValue | undefined): boolean =>
+  value === undefined ||
+  (isFields(value) &&
+    (value.reasoningEffort === undefined || typeof value.reasoningEffort === 'string') &&
+    (value.temperature === undefined || typeof value.temperature === 'number'))
 const withKey = (fields: Fields, key: string | undefined): Fields => (key === undefined ? fields : { ...fields, key })
 
 /** Lays a record or marker out as agent-runtime-pi stores it today; a given `key` travels as one extra `key` field. */
@@ -164,6 +169,7 @@ function decodeRecord(kind: string, f: Fields): PolicyRecord | undefined {
         optionalGoalId(f.goalId) &&
         (f.goalRoundId === undefined || typeof f.goalRoundId === 'string') &&
         isMember(f.status, RUN_STATUSES) &&
+        isParameters(f.parameters) &&
         isOptionalMember(f.outcome, OUTCOMES) &&
         isOptionalMember(f.stoppedBy, STOPPERS)
         ? { type: 'subagent-run', value: f as SubagentRunRecord }
@@ -172,6 +178,7 @@ function decodeRecord(kind: string, f: Fields): PolicyRecord | undefined {
       return typeof f.parentToolCallId === 'string' &&
         typeof f.description === 'string' &&
         typeof f.modelKey === 'string' &&
+        isParameters(f.parameters) &&
         typeof f.fork === 'boolean'
         ? { type: 'subagent-origin', value: f as SubagentOrigin }
         : undefined

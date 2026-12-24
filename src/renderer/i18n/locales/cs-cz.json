@@ -3764,6 +3764,8 @@
   "message.tools.status.success": "Úspěch",
   "message.tools.streaming": "Streamování",
   "message.tools.subagent.requestedModel": "Požadovaný model: {{model}}",
+  "message.tools.subagent.requestedReasoning": "Požadovaná úroveň uvažování: {{effort}}",
+  "message.tools.subagent.requestedTemperature": "Požadovaná teplota: {{temperature}}",
   "message.tools.subagentControl.interrupt": "Přerušit podagenta",
   "message.tools.subagentControl.list": "Seznam podagentů",
   "message.tools.subagentControl.message": "Zpráva podagentovi",

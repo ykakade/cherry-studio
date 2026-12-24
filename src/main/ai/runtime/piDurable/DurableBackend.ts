@@ -219,10 +219,10 @@ export class DurableBackend {
           recovery,
           owns: (thread) => owner.nativeRoots.has(thread),
           configureRoot: (thread) => owner.forThread(thread).agent,
-          configureChild: async ({ thread, parent, modelKey, fork }) => {
+          configureChild: async ({ thread, parent, modelKey, parameters, fork }) => {
             const host = owner.forThread(parent.id)
             owner.nativeRoots.set(thread.id, host.context.id)
-            const binding = await host.behavior.configureChild({ thread, modelKey })
+            const binding = await host.behavior.configureChild({ thread, modelKey, parameters })
             const inheritParentContext =
               fork || host.desktop.snapshot.agent.configuration?.subagent_context === 'inherit'
             return {
@@ -336,19 +336,29 @@ export class DurableBackend {
         undefined
     })
     try {
-      const bindModel = (model: Model, provider = providerService.getByProviderId(model.providerId)) => {
+      const bindModel = (
+        model: Model,
+        overrides: Pick<AgentRuntimeConnectInput, 'reasoningEffort'> & { temperature?: number } = {},
+        provider = providerService.getByProviderId(model.providerId)
+      ) => {
+        const request = { ...input, ...overrides }
         const modelId = formatGatewayModelId(model.providerId, getRawModelId(model))
         const frozen = JSON.stringify([
           context.id,
           model.id,
-          input.reasoningEffort ?? 'default',
-          input.serviceTier ?? 'standard',
-          input.fastMode === true
+          request.reasoningEffort ?? 'default',
+          request.serviceTier ?? 'standard',
+          request.fastMode === true,
+          // Keep the name of a binding without a temperature: saved checkpoints refer to it.
+          ...(request.temperature === undefined ? [] : [request.temperature])
         ])
         const name = `cherry-gateway/${createHash('sha256').update(frozen).digest('hex')}`
-        const aliases = checkpoints.filter((ref) => ref.modelId === modelId).map((ref) => ref.provider)
+        // A registered name belongs to a binding with its own request options; an alias must not replace it.
+        const aliases = checkpoints
+          .filter((ref) => ref.modelId === modelId && !this.models?.getModel(ref.provider, modelId))
+          .map((ref) => ref.provider)
         return createPiGatewayModelBinding(
-          input,
+          request,
           provider,
           model,
           (...args) => host.sink?.usage?.(...args),
@@ -357,7 +367,7 @@ export class DurableBackend {
           { nativeProviders: [name, ...aliases], transportFailures: this.transportFailures }
         )
       }
-      const binding = await bindModel(desktop.snapshot.model, desktop.snapshot.provider)
+      const binding = await bindModel(desktop.snapshot.model, undefined, desktop.snapshot.provider)
       this.models = binding.modelRuntime
       const behavior = createPiBehaviorHost({
         contextId: context.id,

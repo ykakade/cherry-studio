@@ -38,6 +38,20 @@ function modelAcceptsSamplingParam(model: Model, key: 'temperature' | 'topP'): b
   return key === 'temperature' ? isSupportTemperatureModel(model) : isSupportTopPModel(model)
 }
 
+/** The temperatures a request to `model` can carry unchanged, or `undefined` when the model takes none. */
+export function getTemperatureSupport(
+  model: Model
+): { min: number; max: number; needsReasoningOff: boolean } | undefined {
+  if (!modelAcceptsSamplingParam(model, 'temperature')) return undefined
+  const support = model.parameterSupport?.temperature
+  const range = support?.range ?? support
+  return {
+    min: range?.min ?? 0,
+    max: range?.max ?? (isMaxTemperatureOneModel(model) ? 1 : 2),
+    needsReasoningOff: isClaudeReasoningModel(model)
+  }
+}
+
 type SamplingParams = {
   standardParams: Record<string, unknown>
   providerOptions: ProviderOptions

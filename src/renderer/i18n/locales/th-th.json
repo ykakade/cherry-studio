@@ -3759,6 +3759,8 @@
   "message.tools.status.success": "สำเร็จ",
   "message.tools.streaming": "กำลังสตรีม",
   "message.tools.subagent.requestedModel": "โมเดลที่ร้องขอ: {{model}}",
+  "message.tools.subagent.requestedReasoning": "ระดับการใช้เหตุผลที่ร้องขอ: {{effort}}",
+  "message.tools.subagent.requestedTemperature": "อุณหภูมิที่ร้องขอ: {{temperature}}",
   "message.tools.subagentControl.interrupt": "ขัดจังหวะเอเจนต์ย่อย",
   "message.tools.subagentControl.list": "แสดงรายการเอเจนต์ย่อย",
   "message.tools.subagentControl.message": "ส่งข้อความถึงเอเจนต์ย่อย",

@@ -1,6 +1,6 @@
 import type { ItemId, JsonValue, ThreadId } from '@cherrystudio/agent-runtime'
 
-import { booleanField, fieldsOf, stringField } from '../args'
+import { booleanField, type Fields, fieldsOf, stringField } from '../args'
 import { type Effect, type Step, type TurnInput, turnInput, type TxOp } from '../decisions'
 import { sha256Hex } from '../digest'
 import { ensureDriver, ensureReport, type ReportInput } from '../driver/jobs'
@@ -10,13 +10,14 @@ import type {
   PolicyRecord,
   RunEndFacts,
   SubagentOrigin,
+  SubagentParameters,
   SubagentRunRecord,
   SubagentStopper,
   ToolResultFact
 } from '../facts'
 import { currentGoal, goalCounts, goalForCall } from '../goal/goalHistory'
 import { BUDGET_REFUSAL, budgetExceeded } from '../goal/goalState'
-import type { CallInputs, SubagentModelCandidate } from '../hostFacts'
+import type { CallInputs, ModelParameterSupport, SubagentModelCandidate } from '../hostFacts'
 import { type Key, keys, nextRun } from '../keys'
 import { turnStopping } from '../turns'
 import { isLive, readSubagents, resolveChild, runningBackground, runStarted } from './subagentLedger'
@@ -63,6 +64,40 @@ export function resolveModel(
   const similar = candidates.slice(0, SIMILAR).map(name)
   return {
     text: `No enabled model with tool support matches "${query}".${similar.length > 0 ? ` Similar: ${similar.join(', ')}` : ''}`
+  }
+}
+
+/** The overrides the call asks for; one the child's model would ignore is refused, so the child runs with what it shows. */
+export function resolveParameters(
+  args: Fields | undefined,
+  modelKey: string,
+  support: ModelParameterSupport | undefined
+): { readonly parameters?: SubagentParameters } | { readonly text: string } {
+  const effort = args?.reasoning_effort ?? undefined
+  const temperature = args?.temperature ?? undefined
+  if (effort !== undefined) {
+    const efforts = support?.reasoningEfforts ?? []
+    if (efforts.length === 0)
+      return { text: `Model ${modelKey} has no adjustable reasoning effort; drop reasoning_effort.` }
+    if (typeof effort !== 'string' || !efforts.includes(effort))
+      return { text: `Model ${modelKey} does not support this reasoning_effort. Use one of: ${efforts.join(', ')}.` }
+  }
+  if (temperature !== undefined) {
+    const range = support?.temperature
+    if (!range) return { text: `Model ${modelKey} does not accept a temperature; drop temperature.` }
+    if (typeof temperature !== 'number' || !(temperature >= range.min && temperature <= range.max))
+      return { text: `Model ${modelKey} needs a temperature from ${range.min} to ${range.max}.` }
+    if (range.needsReasoningOff && effort !== 'none')
+      return {
+        text: `Model ${modelKey} ignores temperature while it reasons; add reasoning_effort "none" or drop temperature.`
+      }
+  }
+  if (effort === undefined && temperature === undefined) return {}
+  return {
+    parameters: {
+      ...(typeof effort === 'string' && { reasoningEffort: effort }),
+      ...(typeof temperature === 'number' && { temperature })
+    }
   }
 }
 
@@ -117,15 +152,18 @@ export function decideSpawn(facts: Facts, inputs: CallInputs, call: CallKey): St
     throw new Error('decideSpawn needs CallInputs.models (Models.current and, with a named model, Models.find)')
   const model = named ? resolveModel(named, models.candidates) : undefined
   if (model && 'text' in model) return refuse({ kind: 'refused', text: model.text })
+  // S9: the named model; a fork keeps the parent's model, which shares its prompt cache; otherwise the host's default.
+  const modelKey = model?.key ?? (fork ? models.parentModelKey : models.defaultChildModelKey)
+  const candidate = model && models.candidates.find(({ key }) => key === modelKey)
+  const overrides = resolveParameters(args, modelKey, candidate ? candidate.support : models.support?.[modelKey])
+  if ('text' in overrides) return refuse({ kind: 'refused', text: overrides.text })
   const refusal = background ? backgroundRefusal(facts, inputs) : undefined
   if (refusal) return refuse({ kind: 'refused', text: refusal })
   let at: ItemId | undefined
   for (const entry of facts.history) if (entry.kind === 'assistant') at = entry.id
   if (fork && !at)
     return refuse({ kind: 'refused', text: 'No assistant message holds this call, so there is nothing to fork.' })
-  // S9: the named model; a fork keeps the parent's model, which shares its prompt cache; otherwise the host's default.
-  const modelKey = model?.key ?? (fork ? models.parentModelKey : models.defaultChildModelKey)
-  const origin: SubagentOrigin = { parentToolCallId: call, fork, description, modelKey }
+  const origin: SubagentOrigin = { parentToolCallId: call, fork, description, modelKey, ...overrides }
   const ops: TxOp[] = [
     {
       type: 'spawn-child',
@@ -234,7 +272,8 @@ export function decideMessage(
     parentToolCallId: latest.parentToolCallId,
     fork: latest.fork,
     description: latest.description,
-    modelKey: latest.modelKey
+    modelKey: latest.modelKey,
+    ...(latest.parameters && { parameters: latest.parameters })
   }
   const run = nextRun(facts.history, child)
   const record: SubagentRunRecord = {
@@ -300,12 +339,13 @@ export function decideMessageStarted(facts: Facts, call: CallKey, run: number, t
   if (!sent) return refuse(null)
   const ledger = readSubagents(facts.history).find(({ child }) => child === sent.sessionId)
   if (!ledger || ledger.runs.has(run)) return refuse(null)
-  const { parentToolCallId, fork, description, modelKey } = ledger.latest
+  const { parentToolCallId, fork, description, modelKey, parameters } = ledger.latest
   const record: SubagentRunRecord = {
     parentToolCallId,
     fork,
     description,
     modelKey,
+    ...(parameters && { parameters }),
     sessionId: sent.sessionId,
     ...(sent.goalId === undefined ? {} : { goalId: sent.goalId }),
     ...(sent.goalRoundId === undefined ? {} : { goalRoundId: sent.goalRoundId }),

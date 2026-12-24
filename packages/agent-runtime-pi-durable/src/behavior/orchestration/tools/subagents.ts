@@ -50,6 +50,16 @@ const SPAWN_SCHEMA = {
       type: 'string',
       description:
         'Only when the user (or the agent instructions) names a model for this task: the name as they said it, with the provider if they gave one, e.g. "OpenRouter Claude Sonnet 4.5". Leave it out otherwise.'
+    },
+    reasoning_effort: {
+      type: 'string',
+      description:
+        'Only when the user (or the agent instructions) asks for a reasoning effort for this subagent: "none" turns thinking off; other values, such as "low" or "high", depend on the model. Applies to this subagent only. Leave it out to keep the effort of this conversation.'
+    },
+    temperature: {
+      type: 'number',
+      description:
+        'Only when the user (or the agent instructions) asks for a temperature for this subagent. Applies to this subagent only. Leave it out otherwise.'
     }
   },
   required: ['description', 'prompt']
@@ -69,11 +79,11 @@ const SUBAGENT_TOOL = {
 /** C7, C8: the conversation's model facts; candidates only for a model the call names. */
 async function modelFacts(host: HostPorts, thread: ThreadId, query: string | undefined): Promise<ModelFacts> {
   const { models } = host.forThread(thread)
-  const [candidates, { parentModelKey, defaultChildModelKey, supportsTools }] = await Promise.all([
+  const [candidates, { parentModelKey, defaultChildModelKey, support, supportsTools }] = await Promise.all([
     query ? models.find(query, thread) : [],
     models.current(thread)
   ])
-  return { candidates, parentModelKey, defaultChildModelKey, supportsTools }
+  return { candidates, parentModelKey, defaultChildModelKey, ...(support && { support }), supportsTools }
 }
 
 /** The child the commit created under `key` (H1 reports every spawn it applied). */

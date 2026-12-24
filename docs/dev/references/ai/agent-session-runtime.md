@@ -1459,6 +1459,12 @@ forked children keep their parent's prompt prefix intact. During live root repla
 reclamation remaps each retired extension by its un-namespaced base name so isolated children stay on
 `cherry.desktop-child` and do not receive `cherry.desktop`.
 
+The `subagent` tool accepts optional `reasoning_effort` and `temperature` values for one child. The spawn
+decision checks them against the child's model and refuses a value the model does not take. Accepted values
+are stored in the child's origin record, so later runs and recovery keep them. The child then uses its own
+gateway binding; the parent's binding and other children do not change. Without these values the child
+inherits the parent's request options.
+
 Children use the same independent projection/archive and `ai.projection.*` transport.
 Background occupancy retains the native owner. Attributed background-result facts keep the owning
 Main reply open through child reports and parent summarization; notifications without a new input

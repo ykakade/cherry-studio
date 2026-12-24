@@ -3759,6 +3759,8 @@
   "message.tools.status.success": "Başarılı",
   "message.tools.streaming": "Akış halinde",
   "message.tools.subagent.requestedModel": "İstenen model: {{model}}",
+  "message.tools.subagent.requestedReasoning": "İstenen akıl yürütme: {{effort}}",
+  "message.tools.subagent.requestedTemperature": "İstenen sıcaklık: {{temperature}}",
   "message.tools.subagentControl.interrupt": "Alt ajanı kes",
   "message.tools.subagentControl.list": "Alt ajanları listele",
   "message.tools.subagentControl.message": "Alt ajana mesaj gönder",

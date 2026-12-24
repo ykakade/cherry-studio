@@ -19,6 +19,7 @@ const root = runtimeId<'thread'>('root')
 const child = { backendId: runtimeId<'backend'>('pi'), id: runtimeId<'thread'>('restored-child') }
 const openRouterKey = 'router/router:sonnet'
 const anthropicKey = 'anthropic/anthropic:sonnet'
+const support = { reasoningEfforts: [], temperature: { min: 0, max: 2, needsReasoningOff: false } }
 
 describe('Pi behavior host model lookup', () => {
   const dbh = setupTestDatabase()
@@ -94,7 +95,7 @@ describe('Pi behavior host model lookup', () => {
       .run()
   })
 
-  async function createHost() {
+  async function createHost(bindModel = vi.fn()) {
     const rootModel = modelService.list({ enabled: true }).find((model) => model.id === 'anthropic::sonnet')!
     const binding = await createTestBinding({ stream: scriptedModel([]).model })
     return createPiBehaviorHost({
@@ -103,10 +104,10 @@ describe('Pi behavior host model lookup', () => {
       model: rootModel,
       binding,
       rootModelKey: anthropicKey,
-      bindModel: async (model: Model) => ({
-        ...binding,
-        model: { ...binding.model, id: model.id, provider: model.providerId }
-      }),
+      bindModel: async (model: Model, overrides) => {
+        bindModel(model.id, overrides)
+        return { ...binding, model: { ...binding.model, id: model.id, provider: model.providerId } }
+      },
       approval: {
         sessionId: 'session',
         workspacePath: '/tmp',
@@ -126,7 +127,7 @@ describe('Pi behavior host model lookup', () => {
   it('selects the provider-qualified model even when the parent uses another provider', async () => {
     const { host } = await createHost()
     const candidates = await host.models.find('OpenRouter Claude Sonnet 4.5', root)
-    expect(candidates).toEqual([{ key: openRouterKey, provider: 'router', model: 'sonnet', exact: true }])
+    expect(candidates).toEqual([{ key: openRouterKey, provider: 'router', model: 'sonnet', exact: true, support }])
   })
 
   it('leaves duplicate bare names ambiguous for the decision owner', async () => {
@@ -135,8 +136,8 @@ describe('Pi behavior host model lookup', () => {
     expect(candidates).toHaveLength(2)
     expect(candidates).toEqual(
       expect.arrayContaining([
-        { key: openRouterKey, provider: 'router', model: 'sonnet', exact: true },
-        { key: anthropicKey, provider: 'anthropic', model: 'sonnet', exact: true }
+        { key: openRouterKey, provider: 'router', model: 'sonnet', exact: true, support },
+        { key: anthropicKey, provider: 'anthropic', model: 'sonnet', exact: true, support }
       ])
     )
   })
@@ -145,9 +146,9 @@ describe('Pi behavior host model lookup', () => {
     const { host } = await createHost()
     expect(await host.models.find('', root)).toEqual(
       expect.arrayContaining([
-        { key: openRouterKey, provider: 'router', model: 'sonnet', exact: false },
-        { key: anthropicKey, provider: 'anthropic', model: 'sonnet', exact: false },
-        { key: 'router/router:text', provider: 'router', model: 'text', exact: false }
+        { key: openRouterKey, provider: 'router', model: 'sonnet', exact: false, support },
+        { key: anthropicKey, provider: 'anthropic', model: 'sonnet', exact: false, support },
+        { key: 'router/router:text', provider: 'router', model: 'text', exact: false, support: expect.anything() }
       ])
     )
     expect(await host.models.find('', root)).toHaveLength(3)
@@ -159,6 +160,7 @@ describe('Pi behavior host model lookup', () => {
     expect(await restored.host.models.current(child.id)).toEqual({
       parentModelKey: openRouterKey,
       defaultChildModelKey: openRouterKey,
+      support: { [openRouterKey]: support },
       supportsTools: true
     })
   })
@@ -170,6 +172,24 @@ describe('Pi behavior host model lookup', () => {
       throw new Error('Catalog should already be cached')
     }
     expect((await configureChild({ thread: child, modelKey: openRouterKey })).model.id).toBe('router::sonnet')
+  })
+
+  // Catches a child with overrides sharing the parent's binding, which carries the parent's request options.
+  it('binds each set of overrides once and leaves the parent binding to plain children', async () => {
+    const bindModel = vi.fn()
+    const { configureChild } = await createHost(bindModel)
+    const configure = (id: string, parameters?: { reasoningEffort?: string; temperature?: number }) =>
+      configureChild({ thread: { ...child, id: runtimeId<'thread'>(id) }, modelKey: anthropicKey, parameters })
+
+    await configure('plain')
+    expect(bindModel).not.toHaveBeenCalled()
+    const quiet = await configure('quiet', { reasoningEffort: 'none' })
+    expect(await configure('quiet-too', { reasoningEffort: 'none' })).toBe(quiet)
+    expect(await configure('cold', { reasoningEffort: 'none', temperature: 0 })).not.toBe(quiet)
+    expect(bindModel.mock.calls).toEqual([
+      ['anthropic::sonnet', { reasoningEffort: 'none' }],
+      ['anthropic::sonnet', { reasoningEffort: 'none', temperature: 0 }]
+    ])
   })
 })
 

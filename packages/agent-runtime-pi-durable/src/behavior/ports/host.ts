@@ -60,7 +60,9 @@ export interface Models {
    */
   current(
     thread: ThreadId
-  ): Promise<Pick<ModelFacts, 'parentModelKey' | 'defaultChildModelKey'> & { readonly supportsTools: boolean }>
+  ): Promise<
+    Pick<ModelFacts, 'parentModelKey' | 'defaultChildModelKey' | 'support'> & { readonly supportsTools: boolean }
+  >
 }
 
 export type VerifyRequest = {

@@ -828,7 +828,7 @@ it('preserves each model route and usage owner when a child shares the native ga
     (usage, sessionId, responseId) => usages.push({ sessionId, responseId, tokens: usage.totalTokens })
   )
   const child = await createPiGatewayModelBinding(
-    { sessionId: 'session-1', reasoningEffort: 'low' },
+    { sessionId: 'session-1', reasoningEffort: 'low', temperature: 0.2 },
     provider,
     childModel,
     undefined,
@@ -860,7 +860,8 @@ it('preserves each model route and usage owner when a child shares the native ga
     { sessionId: 'child-session' }
   )
   expect(childAnswer.stopReason).toBe('stop')
-  expect(requests[1]).toMatchObject({ body: { model: 'local:child-wire' } })
+  expect(requests[1]).toMatchObject({ body: { model: 'local:child-wire', temperature: 0.2 } })
+  expect(requests[0].body).not.toHaveProperty('temperature')
   const prediction = await binding.modelRuntime.completeSimple(
     binding.model,
     normalizeContext({ messages: [{ role: 'user', content: 'Predict', timestamp: 3 }] }),

@@ -100,6 +100,8 @@ export type RoundDetails = {
 export type RunEnd = 'completed' | 'failed' | 'truncated' | 'aborted' | 'limit_reached'
 export type SubagentOutcome = RunEnd | 'stopped' | 'interrupted'
 export type SubagentStopper = 'model' | 'user' | 'budget'
+/** What one subagent runs with instead of the parent's settings; an absent field is inherited. */
+export type SubagentParameters = { readonly reasoningEffort?: string; readonly temperature?: number }
 /** Today's `cherry.subagent-state` data; `usage` is a display cache only, rules read `ChildFacts.runUsage` (R3). */
 export type GoalOwner = {
   readonly goalId: string | null
@@ -116,6 +118,7 @@ export type SubagentRunRecord = {
   readonly fork: boolean
   readonly background: boolean
   readonly modelKey: string
+  readonly parameters?: SubagentParameters
   readonly run: number
   readonly status: 'running' | 'finished'
   readonly outcome?: SubagentOutcome
@@ -131,6 +134,7 @@ export type SubagentOrigin = {
   readonly fork: boolean
   readonly description: string
   readonly modelKey: string
+  readonly parameters?: SubagentParameters
 }
 /** One run a notification delivered; usage no longer travels with it (R3). */
 export type DeliveredRun = {

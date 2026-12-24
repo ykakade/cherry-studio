@@ -3759,6 +3759,8 @@
   "message.tools.status.success": "성공",
   "message.tools.streaming": "스트리밍 중",
   "message.tools.subagent.requestedModel": "요청한 모델: {{model}}",
+  "message.tools.subagent.requestedReasoning": "요청한 추론 강도: {{effort}}",
+  "message.tools.subagent.requestedTemperature": "요청한 온도: {{temperature}}",
   "message.tools.subagentControl.interrupt": "하위 에이전트 중단",
   "message.tools.subagentControl.list": "하위 에이전트 목록",
   "message.tools.subagentControl.message": "하위 에이전트에 메시지 전송",

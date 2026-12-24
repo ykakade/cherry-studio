@@ -23,11 +23,25 @@ export type QuestionAnswer =
     }
   | { readonly status: 'declined'; readonly feedback?: string }
   | { readonly status: 'unavailable' }
+/** The per-subagent overrides a model accepts. */
+export type ModelParameterSupport = {
+  /** Values `reasoning_effort` may take; empty when the model has no adjustable reasoning. */
+  readonly reasoningEfforts: readonly string[]
+  /** Absent when the model takes no temperature. */
+  readonly temperature?: {
+    readonly min: number
+    readonly max: number
+    /** The model ignores a temperature while it reasons. */
+    readonly needsReasoningOff: boolean
+  }
+}
 export type SubagentModelCandidate = {
   readonly key: string
   readonly provider: string
   readonly model: string
   readonly exact: boolean
+  /** Absent: the model accepts no override. */
+  readonly support?: ModelParameterSupport
 }
 export type ModelFacts = {
   readonly candidates: readonly SubagentModelCandidate[]
@@ -35,6 +49,8 @@ export type ModelFacts = {
   readonly parentModelKey: string
   /** The model key a child gets when none is named; the host snapshot supplies it, never empty. */
   readonly defaultChildModelKey: string
+  /** The overrides the parent and default child models accept, by model key; a missing model accepts none. */
+  readonly support?: { readonly [modelKey: string]: ModelParameterSupport }
   /** Whether the conversation's model can call tools; a goal needs it. */
   readonly supportsTools: boolean
 }

@@ -3807,6 +3807,8 @@
   "message.tools.status.success": "Sukces",
   "message.tools.streaming": "Przesyłanie strumieniowe",
   "message.tools.subagent.requestedModel": "Żądany model: {{model}}",
+  "message.tools.subagent.requestedReasoning": "Żądany poziom rozumowania: {{effort}}",
+  "message.tools.subagent.requestedTemperature": "Żądana temperatura: {{temperature}}",
   "message.tools.subagentControl.interrupt": "Przerwij podagenta",
   "message.tools.subagentControl.list": "Lista podagentów",
   "message.tools.subagentControl.message": "Wiadomość do podagenta",

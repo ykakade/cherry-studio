@@ -2,12 +2,20 @@ import * as z from 'zod'
 
 import { application } from '@application'
 import type { ThreadId, Thread } from '@cherrystudio/agent-runtime'
-import type { DurableThreadHost, BehaviorEvent } from '@cherrystudio/agent-runtime-pi-durable'
+import type {
+  BehaviorEvent,
+  DurableThreadHost,
+  ModelParameterSupport,
+  SubagentParameters
+} from '@cherrystudio/agent-runtime-pi-durable'
 import { modelService } from '@data/services/ModelService'
 import { providerService } from '@data/services/ProviderService'
 import { createPiInteractionPorts, type PiInteractionOptions } from '@main/ai/toolApproval/piToolGate'
+import { getTemperatureSupport } from '@main/ai/utils/modelParameters'
 import { isPiCompatibleModel } from '@shared/ai/piModelCompatibility'
+import { deriveThinkingOptions } from '@shared/ai/reasoning'
 import { MODEL_CAPABILITY, type Model } from '@shared/data/types/model'
+import { ReasoningEffortOptionSchema } from '@shared/types/aiSdk'
 import { formatGatewayModelId } from '@shared/utils/apiGateway'
 import { getRawModelId } from '@shared/utils/model'
 
@@ -16,27 +24,34 @@ import { createPiGatewayModelBinding } from './gatewayModelBinding'
 import { matchPiSubagentModel } from './piSubagentModelMatch'
 
 type Binding = Awaited<ReturnType<typeof createPiGatewayModelBinding>>
+type RequestOverrides = Pick<AgentRuntimeConnectInput, 'reasoningEffort'> & { temperature?: number }
 type HostOptions = PiInteractionOptions & {
   input: AgentRuntimeConnectInput
   binding: Binding
   model: Model
   rootModelKey?: string
-  bindModel?: (model: Model) => Promise<Binding>
+  bindModel?: (model: Model, overrides?: RequestOverrides) => Promise<Binding>
   usageSessionId(thread: ThreadId): Promise<string>
   observe(event: BehaviorEvent): void
 }
 const verdictSchema = z.object({ verdict: z.enum(['met', 'not_met', 'impossible']), reason: z.string() })
 
+function parameterSupport(model: Model): ModelParameterSupport {
+  const temperature = getTemperatureSupport(model)
+  return { reasoningEfforts: deriveThinkingOptions(model) ?? [], ...(temperature && { temperature }) }
+}
+
 /** Desktop services for one root's behavior tree; no tool loop or policy decisions live here. */
 export function createPiBehaviorHost(options: HostOptions): {
   host: DurableThreadHost
-  configureChild(child: { thread: Thread; modelKey: string }): Promise<Binding>
+  configureChild(child: { thread: Thread; modelKey: string; parameters?: SubagentParameters }): Promise<Binding>
 } {
   const { input, approval, binding } = options
   const rootKey = options.rootModelKey ?? `${binding.model.provider}/${binding.model.id}`
   const models = new Map<string, Model>([[rootKey, options.model]])
   const bindings = new Map<string, Binding>([[rootKey, binding]])
   const threads = new Map<ThreadId, string>([[options.root(), rootKey]])
+  const threadBindings = new Map<ThreadId, Binding>()
   const host: DurableThreadHost = {
     ...createPiInteractionPorts(options),
     models: {
@@ -59,21 +74,25 @@ export function createPiBehaviorHost(options: HostOptions): {
             modelName: model.name,
             providerName: provider.name
           })
-          return match ? [{ key, provider: model.providerId, model: raw, exact: match.exact }] : []
+          return match
+            ? [{ key, provider: model.providerId, model: raw, exact: match.exact, support: parameterSupport(model) }]
+            : []
         })
       },
       async current(thread) {
         const key = threads.get(thread) ?? rootKey
+        const model = models.get(key)!
         return {
           parentModelKey: key,
           defaultChildModelKey: key,
-          supportsTools: models.get(key)!.capabilities.includes(MODEL_CAPABILITY.FUNCTION_CALL)
+          support: { [key]: parameterSupport(model) },
+          supportsTools: model.capabilities.includes(MODEL_CAPABILITY.FUNCTION_CALL)
         }
       }
     },
     verifier: {
       async verify({ thread, objective, claim, context }, signal) {
-        const selected = bindings.get(threads.get(thread) ?? rootKey)!
+        const selected = threadBindings.get(thread) ?? binding
         const usage = application
           .get('ApiGatewayService')
           .captureAgentSessionUsage(input.sessionId, await options.usageSessionId(thread))
@@ -104,24 +123,35 @@ export function createPiBehaviorHost(options: HostOptions): {
   }
   return {
     host,
-    async configureChild({ thread, modelKey }) {
+    async configureChild({ thread, modelKey, parameters }) {
       if (!models.has(modelKey)) await host.models.find('', thread.id)
       const model = models.get(modelKey)
       if (!model) throw new Error(`Unknown subagent model: ${modelKey}`)
-      let child = bindings.get(modelKey)
+      const overrides: RequestOverrides | undefined = parameters && {
+        ...(parameters.reasoningEffort !== undefined && {
+          reasoningEffort: ReasoningEffortOptionSchema.parse(parameters.reasoningEffort)
+        }),
+        ...(parameters.temperature !== undefined && { temperature: parameters.temperature })
+      }
+      // An overridden child needs its own binding: the shared one carries the parent's request options.
+      const bindingKey = overrides
+        ? JSON.stringify([modelKey, overrides.reasoningEffort ?? null, overrides.temperature ?? null])
+        : modelKey
+      let child = bindings.get(bindingKey)
       if (!child) {
-        child = await (options.bindModel?.(model) ??
+        child = await (options.bindModel?.(model, overrides) ??
           createPiGatewayModelBinding(
-            input,
+            { ...input, ...overrides },
             providerService.getByProviderId(model.providerId),
             model,
             undefined,
             undefined,
             binding.onRetry
           ))
-        bindings.set(modelKey, child)
+        bindings.set(bindingKey, child)
       }
       threads.set(thread.id, modelKey)
+      threadBindings.set(thread.id, child)
       return child
     }
   }

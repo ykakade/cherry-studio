@@ -3759,6 +3759,8 @@
   "message.tools.status.success": "Riuscito",
   "message.tools.streaming": "Trasmissione in streaming",
   "message.tools.subagent.requestedModel": "Modello richiesto: {{model}}",
+  "message.tools.subagent.requestedReasoning": "Ragionamento richiesto: {{effort}}",
+  "message.tools.subagent.requestedTemperature": "Temperatura richiesta: {{temperature}}",
   "message.tools.subagentControl.interrupt": "Interrompi sottoagente",
   "message.tools.subagentControl.list": "Elenca sottoagenti",
   "message.tools.subagentControl.message": "Messaggio al sottoagente",

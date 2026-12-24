@@ -145,6 +145,89 @@ describe('spawning', () => {
     expect(spawn({ ...job, fork: true }).ops[0]).toMatchObject({ spec: { origin: { modelKey: 'p/parent' } } })
   })
 
+  describe('parameter overrides', () => {
+    const support = {
+      'p/child': {
+        reasoningEfforts: ['default', 'none', 'high'],
+        temperature: { min: 0, max: 1, needsReasoningOff: true }
+      },
+      'p/parent': { reasoningEfforts: ['low'] }
+    }
+    const ask = (args: Record<string, JsonValue>, models = {}) =>
+      spawn({ ...job, ...args }, undefined, {}, { models: { ...MODELS, support, ...models } })
+
+    // Catches an override dropped before it reaches the child or its run record.
+    it('records what the call asks for, and nothing when it asks for nothing', () => {
+      const parameters = { reasoningEffort: 'none', temperature: 0 }
+      expect(ask({ reasoning_effort: 'none', temperature: 0 }).ops[0]).toMatchObject({
+        spec: { origin: { parameters }, record: { parameters } }
+      })
+      for (const args of [{}, { reasoning_effort: null, temperature: null }] as Record<string, JsonValue>[]) {
+        const [op] = ask(args).ops
+        expect(op.type === 'spawn-child' && op.spec.origin).not.toHaveProperty('parameters')
+      }
+    })
+
+    // Catches an override checked against another model than the one the child runs on.
+    it('checks the model the child runs on', () => {
+      expect(ask({ reasoning_effort: 'low', fork: true }).ops[0]).toMatchObject({
+        spec: { origin: { modelKey: 'p/parent', parameters: { reasoningEffort: 'low' } } }
+      })
+      expect(ask({ reasoning_effort: 'low' }).result).toEqual({
+        kind: 'refused',
+        text: 'Model p/child does not support this reasoning_effort. Use one of: default, none, high.'
+      })
+      const named = { key: 'a/m', provider: 'A', model: 'M', exact: true, support: { reasoningEfforts: ['max'] } }
+      expect(ask({ reasoning_effort: 'max', model: 'M' }, { candidates: [named] }).ops[0]).toMatchObject({
+        spec: { origin: { modelKey: 'a/m', parameters: { reasoningEffort: 'max' } } }
+      })
+    })
+
+    // Catches a child that silently runs without the value its call shows.
+    it.each<[Record<string, JsonValue>, string]>([
+      [{ reasoning_effort: 1 }, 'does not support this reasoning_effort'],
+      [{ temperature: 1.5, reasoning_effort: 'none' }, 'from 0 to 1'],
+      [{ temperature: '0.5', reasoning_effort: 'none' }, 'from 0 to 1'],
+      [{ temperature: 0.5 }, 'ignores temperature while it reasons'],
+      [{ temperature: 0.5, reasoning_effort: 'high' }, 'ignores temperature while it reasons'],
+      [{ temperature: 0.5, fork: true }, 'does not accept a temperature']
+    ])('refuses %j', (args, text) => {
+      expect(ask(args)).toMatchObject({ ops: [], result: { kind: 'refused', text: expect.stringContaining(text) } })
+    })
+
+    it('refuses an override when the model has no adjustable reasoning', () => {
+      expect(ask({ reasoning_effort: 'none' }, { support: {} }).result).toMatchObject({
+        kind: 'refused',
+        text: expect.stringContaining('no adjustable reasoning effort')
+      })
+    })
+
+    // Catches a continued child whose new run record loses the settings it still runs with.
+    it('keeps the overrides on later runs', () => {
+      const parameters = { reasoningEffort: 'none' }
+      const finished = [user(), runEntry(run('child', { status: 'finished', outcome: 'completed', parameters }))]
+      const continued = decideMessage(
+        facts(finished, { children: { child: { running: false } } }),
+        inputs({ args: { id: 'child', message: 'more' } }),
+        k
+      )
+      expect(continued.ops[0]).toMatchObject({ record: { value: { run: 2, parameters } } })
+
+      const running = [user(), runEntry(run('child', { parameters }))]
+      const sent = apply(
+        running,
+        decideMessage(
+          facts(running, { children: { child: { running: true } } }),
+          inputs({ args: { id: 'child', message: 'more' } }),
+          k
+        )
+      )
+      expect(decideMessageStarted(facts(sent), k, 2, 'more').ops[0]).toMatchObject({
+        record: { value: { run: 2, parameters } }
+      })
+    })
+  })
+
   // Catches a background spawn without its report job (its result would never arrive), a fork from the wrong entry,
   // or a used-up goal budget refusing foreground work that today runs.
   it('spawns background children with a report job and forks at the calling message', () => {

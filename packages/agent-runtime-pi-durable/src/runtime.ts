@@ -60,7 +60,7 @@ import {
   type SubmitResult
 } from '@cherrystudio/agent-runtime'
 
-import { ENTRY_KINDS, type GoalNotice, type SubagentOrigin } from './behavior/core/facts'
+import { ENTRY_KINDS, type GoalNotice, type SubagentOrigin, type SubagentParameters } from './behavior/core/facts'
 import { goalCommandDescriptor } from './behavior/core/goal/goalCommand'
 import { currentGoal } from './behavior/core/goal/goalHistory'
 import type { CallRef } from './behavior/core/hostFacts'
@@ -121,6 +121,7 @@ interface PiDurableRuntimeBehavior {
     thread: Thread
     parent: Thread
     modelKey: string
+    parameters?: SubagentParameters
     fork: boolean
   }): AgentChange | Promise<AgentChange>
   readonly owns?: (thread: ThreadId) => boolean
@@ -330,6 +331,7 @@ export async function createPiDurableRuntime(
             thread: refFor(Number(child)),
             parent: refFor(Number(parent)),
             modelKey: origin.modelKey,
+            ...(origin.parameters && { parameters: origin.parameters }),
             fork: origin.fork
           })
         ),

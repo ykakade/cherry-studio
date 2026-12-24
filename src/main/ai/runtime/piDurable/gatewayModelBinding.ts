@@ -48,7 +48,9 @@ export const PI_TOOL_IMAGE_RESIZE = {
 
 /** Native Pi protocols target Cherry's internal gateway; Cherry retains provider credentials and billing. */
 export async function createPiGatewayModelBinding(
-  input: Pick<AgentRuntimeConnectInput, 'sessionId' | 'reasoningEffort' | 'serviceTier' | 'fastMode'>,
+  input: Pick<AgentRuntimeConnectInput, 'sessionId' | 'reasoningEffort' | 'serviceTier' | 'fastMode'> & {
+    temperature?: number
+  },
   provider: Provider,
   model: Model,
   onUsage?: (usage: Usage, nativeSessionId: string | undefined, responseId?: string) => void,
@@ -178,6 +180,7 @@ export async function createPiGatewayModelBinding(
           options?.signal?.throwIfAborted()
           const stream = streamSimple(model, preparePiReplay(context, model, routeId), {
             ...options,
+            ...(input.temperature !== undefined && { temperature: input.temperature }),
             // Anthropic Messages requires a request budget even when the model ceiling is unknown.
             maxTokens:
               options?.maxTokens ?? (model.api === 'anthropic-messages' && model.maxTokens === 0 ? 8_192 : undefined),

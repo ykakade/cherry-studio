@@ -3759,6 +3759,8 @@
   "message.tools.status.success": "成功",
   "message.tools.streaming": "流式传输中",
   "message.tools.subagent.requestedModel": "请求的模型：{{model}}",
+  "message.tools.subagent.requestedReasoning": "请求的思考强度：{{effort}}",
+  "message.tools.subagent.requestedTemperature": "请求的温度：{{temperature}}",
   "message.tools.subagentControl.interrupt": "中断子智能体",
   "message.tools.subagentControl.list": "列出子智能体",
   "message.tools.subagentControl.message": "向子智能体发送消息",

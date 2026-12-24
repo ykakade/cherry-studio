@@ -53,6 +53,16 @@ const records: PolicyRecord[] = [
     }
   },
   { type: 'subagent-origin', value: { parentToolCallId: 'call-1', fork: false, description: 'scan', modelKey: 'p/m' } },
+  {
+    type: 'subagent-origin',
+    value: {
+      parentToolCallId: 'call-1',
+      fork: false,
+      description: 'scan',
+      modelKey: 'p/m',
+      parameters: { reasoningEffort: 'none', temperature: 0.2 }
+    }
+  },
   { type: 'plan', value: { active: true, at: 7 } },
   { type: 'turn-stop', value: { cause: 'goal-command', at: 9 } },
   { type: 'turn-stop', value: { cause: 'goal-withdraw', at: 10 } },
