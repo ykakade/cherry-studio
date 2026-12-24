@@ -42,6 +42,11 @@ import ChatMain from './ChatMain'
 import { useTopicBranchActions } from './hooks/useTopicBranchActions'
 import { findContextWindowBoundary } from './messages/contextWindowBoundary'
 import { ContextWindowDivider } from './messages/ContextWindowDivider'
+import {
+  estimateContextBeforeReply,
+  estimateLiveContextTokens,
+  roundContextEstimate
+} from './messages/liveContextUsage'
 import type { AddNewTopicPayload } from './types'
 import { useChatRuntimeState } from './useChatRuntimeState'
 
@@ -303,17 +308,32 @@ const ChatContentInner: FC<InnerProps> = ({
     }
   })
 
+  const activeReply = isHistoryStale
+    ? undefined
+    : runtime.messages.find((message) => message.id === activeNodeId && message.role === 'assistant')
+  const isActiveReplyLive = activeReply !== undefined && runtime.streamingLayers.liveMessageIds.includes(activeReply.id)
+  const contextBeforeReply = useMemo(() => {
+    if (!isActiveReplyLive) return null
+    const replyIndex = pathMessages.findIndex((message) => message.id === activeNodeId)
+    return replyIndex < 0 ? null : estimateContextBeforeReply(pathMessages.slice(0, replyIndex), hasOlder)
+  }, [activeNodeId, hasOlder, isActiveReplyLive, pathMessages])
+  const activeReplyParts = activeReply?.parts
+  const estimatedContextTokens = useMemo(() => {
+    if (!isActiveReplyLive || !activeReplyParts) return null
+    const tokens = estimateLiveContextTokens(contextBeforeReply, activeReplyParts)
+    return tokens === null ? null : roundContextEstimate(tokens)
+  }, [activeReplyParts, contextBeforeReply, isActiveReplyLive])
+  const reportedContextTokens = activeReply?.metadata?.stats?.contextTokens
+  const contextModelId = activeReply?.metadata?.modelId
   const contextUsage = useMemo<ChatContextUsageSource | null>(() => {
-    if (isHistoryStale) return null
-
-    const activeMessage = uiMessages.find((message) => message.id === activeNodeId)
-    const contextTokens = activeMessage?.metadata?.stats?.contextTokens
-    const modelId = activeMessage?.metadata?.modelId
-    if (activeMessage?.role !== 'assistant' || typeof contextTokens !== 'number' || !isUniqueModelId(modelId)) {
-      return null
+    if (!isUniqueModelId(contextModelId)) return null
+    if (typeof reportedContextTokens === 'number') {
+      return { contextTokens: reportedContextTokens, modelId: contextModelId }
     }
-    return { contextTokens, modelId }
-  }, [activeNodeId, isHistoryStale, uiMessages])
+    return estimatedContextTokens === null
+      ? null
+      : { contextTokens: estimatedContextTokens, modelId: contextModelId, estimated: true }
+  }, [contextModelId, estimatedContextTokens, reportedContextTokens])
   const suggestSubscriptionModel = useMemo(
     () => !isHistoryStale && shouldSuggestSubscriptionModel(runtime.messages, runtime.partsByMessageId),
     [isHistoryStale, runtime.messages, runtime.partsByMessageId]

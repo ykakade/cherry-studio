@@ -1371,6 +1371,24 @@ describe('ChatComposer', () => {
     expect(screen.getByText('55,198 / 1,048,576 (5%)')).toBeInTheDocument()
   })
 
+  it('labels context usage as estimated only until the provider reports it', ({ onTestFinished }) => {
+    const tooltip = vi.spyOn(ui, 'NormalTooltip').mockImplementation(({ children, content }) => (
+      <>
+        {children}
+        {content}
+      </>
+    ))
+    onTestFinished(() => tooltip.mockRestore())
+    const usage = { contextTokens: 42, modelId: model.id }
+    const view = render(<ChatComposer topic={topic} contextUsage={{ ...usage, estimated: true }} onSend={vi.fn()} />)
+
+    expect(screen.getByText('chat.message.token_details.cost_estimated')).toBeInTheDocument()
+
+    view.rerender(<ChatComposer topic={topic} contextUsage={usage} onSend={vi.fn()} />)
+
+    expect(screen.queryByText('chat.message.token_details.cost_estimated')).not.toBeInTheDocument()
+  })
+
   it('snapshots a newly selected reasoning effort before its assistant PATCH finishes', async () => {
     mocks.model = {
       ...model,

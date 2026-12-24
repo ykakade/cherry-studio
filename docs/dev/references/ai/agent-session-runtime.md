@@ -137,6 +137,8 @@ result through `context.changed` and snapshots. Main forwards the common result 
 thread-scoped cache; renderer code does not parse native SDK categories or infer model capacity.
 Connection replacement, model changes and compaction invalidate cached readings. Late reads
 from an old connection cannot overwrite the new context, and child caches use child handles.
+When the model changes during an active turn, Main reads the harness estimate again at once, so
+providers that report usage only at the end do not leave the reading unknown while streaming.
 
 The full model window is distinct from input limits and compaction thresholds. Counts state
 whether they are reported or estimated. Partial breakdowns are not rescaled to match a total,

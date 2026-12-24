@@ -158,7 +158,12 @@ export function ContextUsageSummary({
         </Accordion>
       ) : (
         <>
-          <h3 className="font-medium text-foreground">{title}</h3>
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="font-medium text-foreground">{title}</h3>
+            {data?.estimated && (
+              <span className="text-muted-foreground">{t('chat.message.token_details.cost_estimated')}</span>
+            )}
+          </div>
           {content}
         </>
       )}

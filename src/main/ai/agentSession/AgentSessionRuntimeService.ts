@@ -3818,6 +3818,13 @@ export class AgentSessionRuntimeService extends BaseService {
         break
       case 'context-usage':
         this.persistContextUsage(entry, event.result)
+        // Some providers report usage only at the end, so read the harness estimate for the new model now.
+        if (
+          event.result.status === 'unknown' &&
+          event.result.error.code === 'model-changed' &&
+          this.runtimeStatus(entry) === 'active'
+        )
+          void this.refreshContextUsage(entry)
         break
       case 'session-title':
         entry.nativeTitleReceived = true

@@ -7096,6 +7096,35 @@ describe('AgentSessionRuntimeService', () => {
     })
   })
 
+  it.each([
+    ['model-changed', 1],
+    ['native-error', 0]
+  ])('re-reads usage during a turn after %s: %i read(s)', async (code, reads) => {
+    const service = new AgentSessionRuntimeService()
+    service.beginTurn(baseTurnInput)
+    const entry = getEntry(service)
+    const failed = { status: 'unknown', error: { operation: 'contextUsage', code: 'native-error', message: '' } }
+    const usage = reads ? contextReading(64) : failed
+    const getContextUsage = vi.fn().mockResolvedValue(usage)
+    entry.connection = { getContextUsage }
+    entry.contextUsageModel = baseTurnInput.modelId
+
+    ;(service as any).handleRuntimeEvent(entry, {
+      type: 'context-usage',
+      result: { ...failed, error: { ...failed.error, code } }
+    })
+
+    await vi.waitFor(() => expect(entry.contextUsageRefresh).toBeUndefined())
+    expect(getContextUsage).toHaveBeenCalledTimes(reads)
+    if (reads) {
+      expect(mocks.cacheSetShared).toHaveBeenLastCalledWith('agent.session.context_usage.session-1', {
+        modelId: baseTurnInput.modelId,
+        sessionId: 'session-1',
+        result: usage
+      })
+    }
+  })
+
   it('clears session-scoped shared cache entries when closing a session', async () => {
     const service = new AgentSessionRuntimeService()
     service.beginTurn(baseTurnInput)

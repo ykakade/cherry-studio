@@ -18,7 +18,7 @@ A model-specific tokenizer could keep the request-based design. It would need va
 
 ## Consequences
 
-Conversations whose active reply lacks a saved context count show no meter until a reply supplies one. A provider that aggregates usage across server-side tool steps can again inflate the displayed count and trigger early compaction.
+Conversations whose active reply lacks a saved context count show no meter until a reply supplies one. While a reply streams, the meter shows an estimate labelled as such: the latest saved count plus a local count of the messages and output after it. It is never saved or used for compaction, and the reported count replaces it. When earlier replies have no saved count, the meter stays hidden instead of estimating the whole history. A provider that aggregates usage across server-side tool steps can again inflate the displayed count and trigger early compaction.
 
 ## Verification
 

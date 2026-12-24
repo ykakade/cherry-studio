@@ -82,6 +82,12 @@ vi.mock('@renderer/hooks/useTopicMessages', () => ({
   useTopicMessages: (...args: unknown[]) => {
     const result = mockUseTopicMessages(...args)
     return {
+      pathMessages: result.uiMessages.map((message: CherryUIMessage) => ({
+        id: message.id,
+        role: message.role,
+        data: { parts: message.parts },
+        stats: message.metadata?.stats
+      })),
       ...result,
       displayIndex: (id: string) => {
         const index = result.uiMessages.findIndex((message: CherryUIMessage) => message.id === id)
@@ -184,7 +190,7 @@ vi.mock('@renderer/components/composer/variants/ChatComposer', () => ({
     ) => Promise<void> | void
     sendDisabled?: boolean
     onDraftAssistantChange?: (assistantId: string | null) => void | Promise<void>
-    contextUsage?: { contextTokens: number; modelId: string } | null
+    contextUsage?: { contextTokens: number; modelId: string; estimated?: boolean } | null
     lastUsedModelId?: string | null
     chatTarget?: ComposerChatTarget
     suggestSubscriptionModel?: boolean
@@ -223,7 +229,14 @@ vi.mock('@renderer/components/composer/variants/ChatComposer', () => ({
           }>
           send
         </button>
-        {contextUsage ? <span role="meter" aria-label="context usage" /> : null}
+        {contextUsage ? (
+          <span
+            role="meter"
+            aria-label="context usage"
+            aria-valuenow={contextUsage.contextTokens}
+            aria-valuetext={contextUsage.estimated ? 'estimated' : 'reported'}
+          />
+        ) : null}
         {suggestSubscriptionModel ? <span role="status" aria-label="subscription suggestion" /> : null}
       </>
     )
@@ -514,6 +527,63 @@ describe('ChatContent', () => {
     view.rerender(<ChatContent topic={topic} />)
 
     expect(screen.queryByRole('meter', { name: 'context usage' })).not.toBeInTheDocument()
+  })
+
+  it('estimates context usage while a reply streams and switches to the reported count when it arrives', () => {
+    const earlierReply = {
+      ...createUiMessage('earlier-assistant', 'assistant'),
+      metadata: { modelId: 'provider::model', stats: { contextTokens: 9_000 } }
+    } as CherryUIMessage
+    const pendingReply = {
+      ...createUiMessage('live-assistant', 'assistant'),
+      parts: [],
+      metadata: { modelId: 'provider::model', status: 'pending' }
+    } as CherryUIMessage
+    mockUseTopicMessages.mockReturnValue({
+      uiMessages: [
+        createUiMessage('first-user', 'user'),
+        earlierReply,
+        createUiMessage('second-user', 'user'),
+        pendingReply
+      ],
+      siblingsMap: {},
+      isLoading: false,
+      isStale: false,
+      refresh: vi.fn().mockResolvedValue([]),
+      activeNodeId: pendingReply.id,
+      loadOlder: vi.fn(),
+      hasOlder: false,
+      mutate: vi.fn().mockResolvedValue(undefined)
+    })
+    mockUseChatWithHistory.mockReturnValue({
+      sendMessage: vi.fn(),
+      regenerate: vi.fn(),
+      stop: vi.fn(),
+      error: null,
+      status: 'streaming',
+      activeExecutions: [{ executionId: 'provider::model', anchorMessageId: pendingReply.id }]
+    })
+    const streamed = (text: string, stats?: { contextTokens: number }) =>
+      ({
+        ...pendingReply,
+        parts: [{ type: 'text', text }],
+        metadata: { ...pendingReply.metadata, stats }
+      }) as CherryUIMessage
+    const meter = () => screen.getByRole('meter', { name: 'context usage' })
+
+    const view = render(<ChatContent topic={topic} />)
+    expect(meter()).toHaveAttribute('aria-valuetext', 'estimated')
+    expect(meter()).toHaveAttribute('aria-valuenow', '9100')
+
+    mockLiveReplies.current = [streamed('streamed words '.repeat(500))]
+    view.rerender(<ChatContent topic={topic} />)
+    expect(meter()).toHaveAttribute('aria-valuetext', 'estimated')
+    expect(Number(meter().getAttribute('aria-valuenow'))).toBeGreaterThan(9_500)
+
+    mockLiveReplies.current = [streamed('streamed words '.repeat(500), { contextTokens: 9_876 })]
+    view.rerender(<ChatContent topic={topic} />)
+    expect(meter()).toHaveAttribute('aria-valuetext', 'reported')
+    expect(meter()).toHaveAttribute('aria-valuenow', '9876')
   })
 
   it('suggests a subscription model to the composer while the latest reply failed at its provider', () => {

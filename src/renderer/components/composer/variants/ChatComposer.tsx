@@ -181,6 +181,8 @@ export type ChatConversationControlsChangeHandler = (snapshot: ChatConversationC
 export interface ChatContextUsageSource {
   contextTokens: number
   modelId: UniqueModelId
+  /** The reply is still streaming and its provider has not reported usage yet. */
+  estimated?: boolean
 }
 
 export interface ChatComposerProps {
@@ -264,7 +266,13 @@ function ChatComposerContextUsage({ usage }: { usage?: ChatContextUsageSource | 
           title={label}
           emptyLabel={t('common.none')}
           tokenFormat={contextUsageFormat}
-          data={{ usedTokens: usage.contextTokens, maxTokens, percentage, modelName: model.name }}
+          data={{
+            usedTokens: usage.contextTokens,
+            maxTokens,
+            percentage,
+            modelName: model.name,
+            estimated: usage.estimated
+          }}
         />
       }>
       <ContextUsageMeter className="mx-1.25" label={label} percentage={percentage} />
