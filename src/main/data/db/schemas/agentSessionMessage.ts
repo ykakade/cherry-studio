@@ -1,5 +1,15 @@
 import { asc, desc, sql } from 'drizzle-orm'
-import { check, foreignKey, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import {
+  check,
+  customType,
+  foreignKey,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex
+} from 'drizzle-orm/sqlite-core'
 
 import type { AgentSessionDeliveryEnvelope, AgentSessionDeliveryStatus } from '@shared/ai/agentSessionDelivery'
 import type { CherryMessagePart, MessageData, MessageSnapshot, MessageStats } from '@shared/data/types/message'
@@ -8,6 +18,21 @@ import { createUpdateTimestamps, uuidPrimaryKeyOrdered } from './_columnHelpers'
 import { agentSessionTable } from './agentSession'
 import { agentSessionContextTable } from './agentSessionContext'
 import { userModelTable } from './userModel'
+
+// A truncated optional snapshot or usage record must not block the whole conversation.
+// Keep the original TEXT intact and retain strict decoding for execution and delivery state.
+const optionalMessageJson = customType<{ data: unknown; driverData: string }>({
+  dataType: () => 'text',
+  toDriver: (value) => JSON.stringify(value),
+  fromDriver(value) {
+    try {
+      return JSON.parse(value)
+    } catch (error) {
+      if (error instanceof SyntaxError) return null
+      throw error
+    }
+  }
+})
 
 export const agentSessionMessageTable = sqliteTable(
   'agent_session_message',
@@ -23,8 +48,8 @@ export const agentSessionMessageTable = sqliteTable(
     searchableText: text().notNull().default(''),
     status: text().notNull(),
     modelId: text().references(() => userModelTable.id, { onDelete: 'set null' }),
-    messageSnapshot: text({ mode: 'json' }).$type<MessageSnapshot>(),
-    stats: text({ mode: 'json' }).$type<MessageStats>(),
+    messageSnapshot: optionalMessageJson().$type<MessageSnapshot>(),
+    stats: optionalMessageJson().$type<MessageStats>(),
     contextId: text().references(() => agentSessionContextTable.id),
     inputContextId: text().references(() => agentSessionContextTable.id),
     nativeInputId: text(),

@@ -8,7 +8,7 @@ import {
   setupTestDatabase,
   seedSessionRoot
 } from '@test-helpers/db'
-import { and, eq, ne } from 'drizzle-orm'
+import { and, eq, ne, sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { application } from '@application'
@@ -146,6 +146,59 @@ describe('AgentSessionMessageService', () => {
   afterEach(() => {
     runtimeDriverRegistry.clearForTest()
     vi.restoreAllMocks()
+  })
+
+  it.each(['stats', 'messageSnapshot'] as const)('isolates malformed %s when reading a Work conversation', (field) => {
+    const messages = agentSessionMessageService
+    const parts = [{ type: 'text' as const, text: 'Still readable' }]
+    const stats = { inputTokens: 42 }
+    const messageSnapshot = { id: 'local', name: 'Local' }
+    messages.saveMessage({
+      sessionId: SESSION_ID,
+      message: { id: ASSISTANT_MESSAGE_ID, role: 'assistant', data: { parts }, messageSnapshot }
+    })
+    const table = agentSessionMessageTable
+    dbh.db.update(table).set({ stats }).where(eq(table.id, ASSISTANT_MESSAGE_ID)).run()
+    const range = () =>
+      messages.listLiveCreatedInRangeMetadataPage({
+        sessionId: SESSION_ID,
+        fromMs: 0,
+        toMs: Number.MAX_SAFE_INTEGER,
+        limit: 10
+      }).items
+    const validBytes = range()[0].entityJsonBytes
+    dbh.db
+      .update(table)
+      .set({ [field]: null })
+      .where(eq(table.id, ASSISTANT_MESSAGE_ID))
+      .run()
+    const nullBytes = range()[0].entityJsonBytes
+    expect(nullBytes).toBeLessThan(validBytes)
+
+    const truncated = '{"inputTokens":'
+    dbh.db
+      .update(table)
+      .set({ [field]: sql`${truncated}` })
+      .where(eq(table.id, ASSISTANT_MESSAGE_ID))
+      .run()
+
+    const expected = { id: ASSISTANT_MESSAGE_ID, data: { parts }, stats, messageSnapshot, [field]: null }
+    expect(messages.listSessionMessages(SESSION_ID).items).toMatchObject([expected])
+    expect(messages.getSessionMessage(SESSION_ID, ASSISTANT_MESSAGE_ID)).toMatchObject(expected)
+    expect(range()).toMatchObject([{ id: ASSISTANT_MESSAGE_ID, entityJsonBytes: nullBytes }])
+
+    messages.saveMessage({
+      sessionId: SESSION_ID,
+      message: { id: USER_MESSAGE_ID, role: 'user', data: { parts: [{ type: 'text', text: 'Continue' }] } }
+    })
+    expect(messages.listSessionMessages(SESSION_ID).items).toMatchObject([{ id: USER_MESSAGE_ID }, expected])
+    expect(
+      dbh.db
+        .select({ raw: sql<string>`${table[field]}` })
+        .from(table)
+        .where(eq(table.id, ASSISTANT_MESSAGE_ID))
+        .get()?.raw
+    ).toBe(truncated)
   })
 
   it('invalidates local usage and cumulative cost after deleting their carrier message', () => {

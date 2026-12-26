@@ -438,8 +438,8 @@ function agentSessionMessageEntityJsonBytes(): SQL<number> {
     'searchableText', ${sessionMessagesTable.searchableText},
     'status', ${sessionMessagesTable.status},
     'modelId', ${sessionMessagesTable.modelId},
-    'messageSnapshot', json(${sessionMessagesTable.messageSnapshot}),
-    'stats', json(${sessionMessagesTable.stats}),
+    'messageSnapshot', json(case when json_valid(${sessionMessagesTable.messageSnapshot}) then ${sessionMessagesTable.messageSnapshot} end),
+    'stats', json(case when json_valid(${sessionMessagesTable.stats}) then ${sessionMessagesTable.stats} end),
     'pos', ${sessionMessagesTable.pos},
     'replyId', ${sessionMessagesTable.replyId},
     'delivery', json(case
