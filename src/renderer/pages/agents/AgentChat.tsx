@@ -381,13 +381,9 @@ const AgentChat = ({
     },
     [currentSessionId]
   )
+  const hasConversationHistory = runtime.hasOlder || runtime.uiMessages.length > 0
   const isEmptyConversation = Boolean(
-    sessionSnapshot &&
-    sessionMessagesEnabled &&
-    !runtime.isLoading &&
-    !runtime.isPending &&
-    !runtime.hasOlder &&
-    runtime.uiMessages.length === 0
+    sessionSnapshot && sessionMessagesEnabled && !runtime.isLoading && !runtime.isPending && !hasConversationHistory
   )
   const canChangeWorkspace = Boolean(onSessionWorkspaceChange && isEmptyConversation)
   const visibleAgentTriggerMode = !sessionSnapshot?.deletedAt && !onStartNewTaskConversation ? 'selector' : 'edit'
@@ -434,8 +430,8 @@ const AgentChat = ({
     [activeAgent, activeModel?.id, applyModelSwitch, sessionSnapshot]
   )
   const handleAgentModelSelect = useCallback(
-    (nextModel?: Model) => handleAgentModelChange(nextModel, true),
-    [handleAgentModelChange]
+    (nextModel?: Model) => handleAgentModelChange(nextModel, hasConversationHistory),
+    [handleAgentModelChange, hasConversationHistory]
   )
   const handleSessionModelSelect = useCallback(
     (nextModel?: Model) => {
@@ -719,7 +715,7 @@ const AgentChat = ({
       showModelControl: false,
       hideWorkspace: true,
       onAgentChange: handleSessionAgentChange,
-      onModelSelect: (model) => handleAgentModelChange(model, true),
+      onModelSelect: handleAgentModelSelect,
       modelFilter: agentModelFilter,
       onAgentDialogCloseAutoFocus: handleRestoreComposerFocus
     } satisfies Omit<AgentTopBarControlsProps, 'agentTriggerMode'>

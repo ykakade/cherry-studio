@@ -338,6 +338,9 @@ vi.mock('@renderer/components/composer/variants/AgentComposer', () => ({
         <button type="button" onClick={() => void props.sendMessage?.({ text: 'hello' })}>
           send composer message
         </button>
+        <button type="button" onClick={() => void props.onModelSelect({ id: 'provider::model-2', name: 'Model 2' })}>
+          change composer model
+        </button>
         {props.aboveControls}
       </div>
     )
@@ -734,6 +737,36 @@ describe('AgentChat settings panel', () => {
     })
 
     expect(screen.getByTestId('agent-conversation-controls')).toHaveAttribute('data-can-change-workspace', 'false')
+  })
+
+  it.each([false, true])('pins the composer model only to a session without messages (pending=%s)', async (pending) => {
+    topicStreamStatusMock.isPending = pending
+    const user = userEvent.setup()
+    renderAgentChat()
+
+    await user.click(screen.getByRole('button', { name: 'change composer model' }))
+
+    expect(updateAgentMock.updateAgent).not.toHaveBeenCalled()
+    expect(updateSessionMock.updateSession).toHaveBeenCalledExactlyOnceWith(
+      { id: 'session-1', model: 'provider::model-2' },
+      { showSuccessToast: false }
+    )
+  })
+
+  it('updates the default from the composer once the first message appears', async () => {
+    const user = userEvent.setup()
+    const conversationBootstrap = createConversationBootstrap()
+    const view = renderAgentChat({ conversationBootstrap })
+
+    partsByMessageIdMock.value = { 'message-1': [{ type: 'text', text: 'hello' }] }
+    view.rerender(<AgentChat conversationBootstrap={conversationBootstrap} />)
+    await user.click(screen.getByRole('button', { name: 'change composer model' }))
+
+    expect(updateAgentMock.updateAgent).toHaveBeenCalledExactlyOnceWith(
+      { id: 'agent-1', modelSessionId: 'session-1', model: 'provider::model-2' },
+      { showSuccessToast: false }
+    )
+    expect(updateSessionMock.updateSession).not.toHaveBeenCalled()
   })
 
   it('switches the session and default model directly without confirmation even when the session has messages', async () => {
