@@ -30,31 +30,32 @@ export function resolveGlobalContextSettings(): EffectiveContextSettings {
  * Shared by the agent-params pipeline (in-flight middleware) and dispatch-time
  * durable compaction (PersistentChatContextProvider). Two layers: the globals
  * below, overridden per assistant.
+ *
+ * The compression model is the first that resolves of the assistant pick, the
+ * global pick, and the request model. `contextSettings.compress.modelId` keeps
+ * the saved pick even when a later candidate is used.
  */
 export async function resolveRequestContextSettings(
   model: Model,
   conversation: ConversationRef,
   assistantOverride?: ContextSettingsOverride | null
 ): Promise<{ contextSettings: EffectiveContextSettings; compressionModel: CompressionModelDescriptor | null }> {
+  const globals = resolveGlobalContextSettings()
   const contextSettings = resolveContextSettings({
-    globals: resolveGlobalContextSettings(),
+    globals,
     assistant: assistantOverride
   })
 
   let compressionModel: CompressionModelDescriptor | null = null
   if (contextSettings.enabled && contextSettings.compress.enabled) {
-    // Explicit pick, else fall back to the current request model.
-    //
-    // Blank counts as "no pick", not as a pick of "". `??` alone would only
-    // catch null/undefined, and the two layers can express emptiness
-    // differently: the assistant override's schema is `z.string().min(1)` (so
-    // clearing it yields null), but the GLOBAL preference is a plain
-    // `string | null` — its schema is generated from classification.json and
-    // cannot carry that refinement — so an empty string is representable there.
-    // Left as-is it reached `resolveCompressionModel('')`, which returns null,
-    // and compression silently switched off instead of using the current model.
-    const compressId = contextSettings.compress.modelId?.trim() || model.id
-    compressionModel = await resolveCompressionModel(compressId, conversation)
+    // Picks are plain strings without a foreign key, so they can be blank or outlive their model.
+    // Resolving only the winning pick would turn compression off for a deleted model.
+    const picks = [assistantOverride?.compress?.modelId, globals.compress.modelId, model.id]
+    const candidateIds = new Set(picks.map((id) => id?.trim()).filter((id): id is string => Boolean(id)))
+    for (const candidateId of candidateIds) {
+      compressionModel = await resolveCompressionModel(candidateId, conversation)
+      if (compressionModel) break
+    }
   }
 
   return { contextSettings, compressionModel }

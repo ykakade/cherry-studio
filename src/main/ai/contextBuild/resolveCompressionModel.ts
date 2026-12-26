@@ -4,8 +4,9 @@
  * Provider+Model rows (DataApi) → `resolveSdkConfig` → `createExecutor`
  * → `executor.languageModel(modelId)`.
  *
- * Returns `null` (never throws) on any failure — the compress feature treats
- * null as "compression off" so a misconfigured model never breaks the chat.
+ * Returns `null` (never throws) on any failure, so a misconfigured model never
+ * breaks the chat. `resolveRequestContextSettings` then tries its next candidate,
+ * and compression is off for the request only when none resolves.
  */
 import type { LanguageModelV3 } from '@ai-sdk/provider'
 import { defaultSettingsMiddleware, wrapLanguageModel } from 'ai'

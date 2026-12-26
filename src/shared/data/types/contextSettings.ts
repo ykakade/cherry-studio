@@ -17,8 +17,8 @@ import * as z from 'zod'
 
 export const ContextSettingsCompressOverrideSchema = z.object({
   enabled: z.boolean(),
-  // min(1): '' would read as an explicit pick and silently kill compression
-  // (resolveCompressionModel('') → null) — clearing must be expressed as null.
+  // min(1): '' would read as an explicit pick that can never resolve —
+  // clearing must be expressed as null.
   modelId: z.string().min(1).nullable().optional(),
   /** Compact once the prompt passes this percent of the available input context. */
   thresholdPercent: z.number().int().min(20).max(100).optional()

@@ -64,9 +64,8 @@ export const ContextManagementSettings = () => {
   const { model: compressModel, isLoading: compressModelLoading } = useModelById(
     compressModelId as UniqueModelId | null
   )
-  // A saved id whose model row is gone (deleted model/provider) leaves the selector on its
-  // "follow current model" placeholder, but the runtime still resolves the saved id and
-  // skips compression — flag it like any other unusable compression model.
+  // A saved id whose model row is gone (deleted model/provider) falls back to the current model
+  // at request time. The saved id is kept, so flag it like any other unusable compression model.
   const compressModelMissing = !!compressModelId && !compressModelLoading && !compressModel
   const compressModelUnavailable = compressModelMissing || (compressModel != null && isNonChatModel(compressModel))
   const { providers } = useProviders({ enabled: true })

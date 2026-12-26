@@ -1,0 +1,5 @@
+# Bilingual-pair consistency record (docs/dev/i18n/README.md).
+# After editing either side, update its counterpart and re-record with:
+#   pnpm docs:check-pairing --write .agents/notes/implemented/bug-fix/2026-12-26-compression-model-fallback.md
+2026-12-26-compression-model-fallback.md: 108c82d6ee30c2fb10ce537d33d739ac454ac933
+2026-12-26-compression-model-fallback.zh.md: 8022bb60d2caf7a992391aa506dab8149c5dacb9

@@ -7,10 +7,10 @@ vi.mock('@application', () => ({
 }))
 
 const CONVERSATION = { id: 'conversation-1' }
-const mockResolveCompressionModel = vi.fn(async (id: string) => ({
-  languageModel: new MockLanguageModelV3({ modelId: id }),
-  contextWindow: null
-}))
+const unresolvable = new Set<string>()
+const mockResolveCompressionModel = vi.fn(async (id: string) =>
+  unresolvable.has(id) ? null : { languageModel: new MockLanguageModelV3({ modelId: id }), contextWindow: null }
+)
 // Lazy wrapper so the hoisted vi.mock factory doesn't read the const before it initializes.
 vi.mock('../resolveCompressionModel', () => ({
   resolveCompressionModel: (id: string) => mockResolveCompressionModel(id)
@@ -56,12 +56,12 @@ describe('resolveRequestContextSettings — compression-model assembly', () => {
     expect(compressionModel?.languageModel.modelId).toBe('anthropic::claude-x')
   })
 
-  // The assistant override's schema is `z.string().min(1)`, so clearing it there
-  // yields null. The GLOBAL preference is a plain `string | null` — its schema is
-  // generated from classification.json and can't carry that refinement — so an
-  // empty string is representable. `??` alone would pass it through to
-  // `resolveCompressionModel('')`, which returns null and silently switched
-  // compression off; blank must read as "no pick" and use the current model.
+  // The generated preference schema cannot reject a blank string, so blank must read as "no pick".
+  it.each([null, '', '   '])('uses the request model when the global pick is %j', async (modelId) => {
+    setPrefs({ modelId })
+    const { compressionModel } = await resolveRequestContextSettings(model, CONVERSATION)
+    expect(compressionModel?.languageModel.modelId).toBe('openai::gpt-4o')
+  })
 
   it('does not resolve a compression model when compression is disabled', async () => {
     setPrefs({ compressEnabled: false })
@@ -177,5 +177,37 @@ describe('resolveRequestContextSettings — assistant override layer (P2-D)', ()
       compress: { enabled: true }
     })
     expect(contextSettings.compress.thresholdPercent).toBe(55)
+  })
+})
+
+describe('resolveRequestContextSettings — unusable compression picks', () => {
+  beforeEach(() => {
+    unresolvable.clear()
+    return () => unresolvable.clear()
+  })
+
+  it('compresses with the global pick when the assistant pick cannot be resolved', async () => {
+    unresolvable.add('anthropic::deleted')
+    setPrefs({ modelId: 'openai::global-compressor' })
+    const { compressionModel } = await resolveRequestContextSettings(model, CONVERSATION, {
+      compress: { modelId: 'anthropic::deleted' }
+    })
+    expect(compressionModel?.languageModel.modelId).toBe('openai::global-compressor')
+  })
+
+  it('compresses with the request model when neither pick can be resolved', async () => {
+    unresolvable.add('anthropic::deleted').add('openai::deleted')
+    setPrefs({ modelId: 'openai::deleted' })
+    const { compressionModel } = await resolveRequestContextSettings(model, CONVERSATION, {
+      compress: { modelId: 'anthropic::deleted' }
+    })
+    expect(compressionModel?.languageModel.modelId).toBe('openai::gpt-4o')
+  })
+
+  it('reports no compression model when the request model cannot be resolved either', async () => {
+    unresolvable.add('openai::deleted').add('openai::gpt-4o')
+    setPrefs({ modelId: 'openai::deleted' })
+    const { compressionModel } = await resolveRequestContextSettings(model, CONVERSATION)
+    expect(compressionModel).toBeNull()
   })
 })
