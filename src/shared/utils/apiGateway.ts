@@ -37,6 +37,22 @@ export function formatGatewayModelId(providerId: string, apiModelId: string): st
   return `${providerId}:${apiModelId}`
 }
 
+/** The gateway's refusal of an address that no enabled, routable model answers. */
+export function gatewayModelUnavailableMessage(address: string): string {
+  return `Model "${address}" is not available through the API gateway`
+}
+
+/**
+ * Read the address back from {@link gatewayModelUnavailableMessage}. Agent runtimes persist only an error's
+ * text, so the message is the one part of a refusal that survives until the reply is shown.
+ */
+export function parseGatewayModelUnavailableMessage(
+  message: string
+): { providerId: string; modelId: string } | undefined {
+  const match = /^Model "([^":]+):([^"]+)" is not available through the API gateway$/.exec(message)
+  return match ? { providerId: match[1], modelId: match[2] } : undefined
+}
+
 /**
  * Sentinel suffix on the gateway model id handed to gemini-cli (`--model` and
  * `settings.model.name`). gemini-cli normalizes model names it thinks are its own:

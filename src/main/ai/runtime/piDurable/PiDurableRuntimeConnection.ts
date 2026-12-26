@@ -68,6 +68,7 @@ import type { DurableBackend, DurableRoot } from './DurableBackend'
 import { reserveClearedDurableContextTx, type prepareDurableBranch } from './durableContext'
 import { localVisionInput } from './durableMediaExtension'
 import { saveDurableRequest } from './durableRequest'
+import { assertPiGatewayModelAvailable } from './gatewayModelBinding'
 import { PiChildTasks } from './PiChildTasks'
 import { expandPiSkillPrompt } from './piCommandCatalog'
 import { PiInvalidConnectionSnapshotError } from './piConnectionSignature'
@@ -103,6 +104,10 @@ type DurableChildResource = {
 
 function isCompactCommand(text: string) {
   return /^\/compact(?:\s|$)/.test(text.trim())
+}
+
+function isGoalCommand(text: string) {
+  return /^\/goal(?:\s|$)/.test(text.trim())
 }
 
 function isClearCommand(text: string) {
@@ -479,8 +484,10 @@ export class PiDurableRuntimeConnection implements AgentRuntimeConnection {
     const expanded = await expandPiSkillPrompt(this.input.sessionId, input.message)
     const snapshot = this.desktop?.snapshot
     const { message, images } = await this.prepareLocalVisionInput(expanded)
-    if (this.stopGeneration !== stopGeneration || this.closing) return
     const text = buildAgentUserContent(message)
+    // Refuse before native admission, so a disabled selection leaves no unanswered input in the transcript.
+    if (snapshot && !this.sending && !isGoalCommand(text)) await assertPiGatewayModelAvailable(snapshot.model)
+    if (this.stopGeneration !== stopGeneration || this.closing) return
     const manual = !input.systemReminder && !images.length && isCompactCommand(text)
     if (manual && this.sending) throw new Error('Durable cannot compact while native work is running')
     // Compaction is not an input run; the host holds input behind its compaction occupancy.

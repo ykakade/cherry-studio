@@ -2074,6 +2074,7 @@
   "error.diagnosis.mcp": "MCP 伺服器連線失敗，請檢查服務是否已啟動",
   "error.diagnosis.model": "模型不存在或你沒有存取權限",
   "error.diagnosis.model_conflict": "診斷模型與出錯模型相同，無法進行診斷",
+  "error.diagnosis.model_disabled": "模型 {{model}} 已停用或無法使用。請在設定中啟用該模型及其供應商，或選擇其他模型。",
   "error.diagnosis.model_unavailable": "此應用程式中已不存在模型 {{model}}，請選擇其他模型。",
   "error.diagnosis.native_model.explanation": "智慧體原生設定中缺少服務商或模型。這不代表 Cherry Studio 中未設定該模型。",
   "error.diagnosis.native_model.step": "在智慧體服務中重新選擇模型；若仍然出錯，請檢查 CLI 的原生設定。",

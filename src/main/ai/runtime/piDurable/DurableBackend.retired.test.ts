@@ -104,7 +104,10 @@ vi.mock('./piConnectionSignature', () => ({
   PiInvalidConnectionSnapshotError: class extends Error {}
 }))
 
-vi.mock('./gatewayModelBinding', () => ({ createPiGatewayModelBinding: mocks.binding }))
+vi.mock('./gatewayModelBinding', () => ({
+  assertPiGatewayModelAvailable: async () => {},
+  createPiGatewayModelBinding: mocks.binding
+}))
 vi.mock('@main/ai/agents/prompt/buildAgentPrompt', () => ({ buildAgentPrompt: mocks.prompt }))
 vi.mock('@main/ai/runtime/agentMcpServers', async (importOriginal) => ({
   ...(await importOriginal<typeof AgentMcpServers>()),

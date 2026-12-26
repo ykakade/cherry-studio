@@ -2074,6 +2074,7 @@
   "error.diagnosis.mcp": "MCP sunucusu bağlantısı başarısız oldu; hizmetin çalışıp çalışmadığını kontrol edin",
   "error.diagnosis.model": "Model bulunamadı veya erişim izni yok",
   "error.diagnosis.model_conflict": "Tanılama modeli, hata veren modelle aynı",
+  "error.diagnosis.model_disabled": "{{model}} modeli devre dışı veya kullanılamıyor. Modeli ve sağlayıcısını ayarlardan etkinleştirin ya da başka bir model seçin.",
   "error.diagnosis.model_unavailable": "{{model}} modeli artık bu uygulamada mevcut değil. Başka bir model seçin.",
   "error.diagnosis.native_model.explanation": "Aracının yerel yapılandırmasında sağlayıcı veya model kaydı eksik. Bu, modelin Cherry Studio’da bulunmadığı anlamına gelmez.",
   "error.diagnosis.native_model.step": "Aracı Hizmetleri’nde modeli yeniden seçin. Hata devam ederse CLI’nin yerel yapılandırmasını kontrol edin.",

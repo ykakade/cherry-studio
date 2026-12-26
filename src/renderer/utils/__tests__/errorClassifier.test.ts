@@ -1247,6 +1247,23 @@ required service tier.`
     })
   })
 
+  it('sends a disabled model selection to its provider settings, but not an HTTP 400 that quotes it', () => {
+    const message = 'Model "ollama:gemma3:27b" is not available through the API gateway'
+    const local = serializeError(Object.assign(new Error(message), { status: 400 }))
+
+    expect(getLocalModelResolutionFailure(local)).toEqual({
+      providerId: 'ollama',
+      modelId: 'gemma3:27b',
+      disabled: true
+    })
+    expect(classifyError(local)).toEqual({
+      category: 'model',
+      i18nKey: 'error.diagnosis.model',
+      navTarget: '/settings/provider?id=ollama'
+    })
+    expect(getLocalModelResolutionFailure({ ...local, statusCode: 400 })).toBeNull()
+  })
+
   it('preserves apostrophe-containing provider IDs through the serialized Work error path', () => {
     const serialized = JSON.parse(
       JSON.stringify({

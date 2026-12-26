@@ -2077,6 +2077,7 @@
   "error.diagnosis.mcp": "Připojení k serveru MCP se nezdařilo, zkontrolujte, zda služba běží",
   "error.diagnosis.model": "Model nebyl nalezen nebo k němu nemáte přístup",
   "error.diagnosis.model_conflict": "Model pro diagnostiku je stejný jako model, který selhal",
+  "error.diagnosis.model_disabled": "Model {{model}} je vypnutý nebo nedostupný. Povolte model i jeho poskytovatele v nastavení, nebo vyberte jiný model.",
   "error.diagnosis.model_unavailable": "Model {{model}} v této aplikaci již neexistuje – vyberte náhradu",
   "error.diagnosis.native_model.explanation": "V nativní konfiguraci agenta chybí položka poskytovatele nebo modelu. To neznamená, že model chybí v aplikaci Cherry Studio.",
   "error.diagnosis.native_model.step": "Znovu použijte vybraný model ve Službách agentů. Pokud chyba přetrvává, zkontrolujte nativní konfiguraci CLI.",

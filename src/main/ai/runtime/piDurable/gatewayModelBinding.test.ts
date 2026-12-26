@@ -23,7 +23,7 @@ import { getRawModelId } from '@shared/utils/model'
 
 import { resolveEffectiveEndpoint } from '../../provider/endpoint'
 import { resolveReplayRouteId } from '../../provider/sdkConfig'
-import { createPiGatewayModelBinding, PI_TOOL_IMAGE_RESIZE } from './gatewayModelBinding'
+import { assertPiGatewayModelAvailable, createPiGatewayModelBinding, PI_TOOL_IMAGE_RESIZE } from './gatewayModelBinding'
 import type { ReplayAssistantMessage } from './replayHistory'
 
 const dbh = setupTestDatabase()
@@ -1395,6 +1395,14 @@ describe('Cherry Cloud Auto', () => {
       normalizeContext({ messages: [{ role: 'user', content: 'hi', timestamp: 1 }] })
     )
   }
+
+  // The router's own model has no gateway address, so the disabled-selection check must not refuse it (#30335).
+  it('treats a routed model as available without a gateway address', async () => {
+    await expect(assertPiGatewayModelAvailable(cloudModel('auto'))).resolves.toBeUndefined()
+    await expect(assertPiGatewayModelAvailable(cloudModel('missing'))).rejects.toThrow(
+      'not available through the API gateway'
+    )
+  })
 
   it('binds each step to the routed model and moves on when the first fails before content', async () => {
     const reply = await autoReply(upstreamFailure)

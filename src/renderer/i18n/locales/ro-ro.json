@@ -2077,6 +2077,7 @@
   "error.diagnosis.mcp": "Conectarea la serverul MCP a eșuat; verifică dacă serviciul rulează",
   "error.diagnosis.model": "Model negăsit sau fără acces",
   "error.diagnosis.model_conflict": "Modelul de diagnostic este identic cu modelul cu eroare",
+  "error.diagnosis.model_disabled": "Modelul {{model}} este dezactivat sau indisponibil. Activați modelul și furnizorul acestuia în setări sau alegeți alt model.",
   "error.diagnosis.model_unavailable": "Modelul {{model}} nu mai există în această aplicație. Alegeți alt model.",
   "error.diagnosis.native_model.explanation": "Din configurația nativă a agentului lipsește o intrare pentru furnizor sau model. Acest lucru nu înseamnă că modelul lipsește din Cherry Studio.",
   "error.diagnosis.native_model.step": "Selectați din nou modelul în Servicii de agenți. Dacă eroarea persistă, verificați configurația nativă a CLI.",

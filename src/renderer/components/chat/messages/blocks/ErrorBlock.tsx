@@ -256,9 +256,9 @@ const MessageErrorInfo: React.FC<{
     if (cherryCloudQuotaRejection) return t('models.detail.quota_insufficient_for_request')
     if (useAppOwnedHeading) return t(appOwnedErrorKey)
     if (localModelFailure) {
-      const { providerId: failedProviderId, modelId } = localModelFailure
+      const { providerId: failedProviderId, modelId, disabled } = localModelFailure
       if (modelId) {
-        return t('error.diagnosis.model_unavailable', {
+        return t(disabled ? 'error.diagnosis.model_disabled' : 'error.diagnosis.model_unavailable', {
           model: failedProviderId ? `${failedProviderId}/${modelId}` : modelId
         })
       }

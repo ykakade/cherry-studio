@@ -8,6 +8,7 @@ import {
 } from '@shared/ai/providerError'
 import { isManagedCherryProviderId } from '@shared/data/presets/cherryai'
 import { OPENAI_CODEX_PROVIDER_ID } from '@shared/data/presets/codex'
+import { parseGatewayModelUnavailableMessage } from '@shared/utils/apiGateway'
 import {
   classifyErrorCategory,
   type ErrorCategory,
@@ -149,7 +150,7 @@ function isProviderBadRequestOrRetry(error: SerializedError): boolean {
  */
 export function getLocalModelResolutionFailure(
   error?: SerializedError
-): { providerId?: string; modelId?: string } | null {
+): { providerId?: string; modelId?: string; disabled?: true } | null {
   const message = typeof error?.message === 'string' ? error.message : ''
   const status = error ? getErrorHttpStatus(error) : undefined
   if (
@@ -201,7 +202,9 @@ export function getLocalModelResolutionFailure(
     return { modelId: modelIdMatch[1] }
   }
 
-  return null
+  // Format 6: the in-process gateway refused a saved selection that is disabled or no longer routable.
+  const refused = parseGatewayModelUnavailableMessage(message)
+  return refused ? { ...refused, disabled: true } : null
 }
 
 /**
@@ -472,6 +475,7 @@ export function classifyError(error?: SerializedError, providerId?: string): Err
   const localFailure = getLocalModelResolutionFailure(error)
   if (localFailure) {
     const model = classify('model')
+    if (localFailure.disabled) return { ...model, navTarget: navTargetFor('model', localFailure.providerId) }
     if (localFailure.providerId && !localFailure.modelId) {
       return { ...model, navTarget: isManagedCherryProviderId(localFailure.providerId) ? null : '/settings/provider' }
     }

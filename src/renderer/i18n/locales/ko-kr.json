@@ -2074,6 +2074,7 @@
   "error.diagnosis.mcp": "MCP 서버 연결에 실패했습니다. 서비스가 실행 중인지 확인하세요",
   "error.diagnosis.model": "모델을 찾을 수 없거나 접근 권한이 없습니다",
   "error.diagnosis.model_conflict": "진단 모델이 오류가 발생한 모델과 같습니다",
+  "error.diagnosis.model_disabled": "{{model}} 모델이 비활성화되었거나 사용할 수 없습니다. 설정에서 모델과 해당 제공자를 활성화하거나 다른 모델을 선택하세요.",
   "error.diagnosis.model_unavailable": "이 앱에 {{model}} 모델이 더 이상 없습니다. 대체 모델을 선택하세요",
   "error.diagnosis.native_model.explanation": "에이전트의 네이티브 설정에 제공자 또는 모델 항목이 없습니다. 이는 Cherry Studio에 모델이 없다는 뜻이 아닙니다.",
   "error.diagnosis.native_model.step": "에이전트 서비스에서 선택한 모델을 다시 적용하세요. 오류가 계속되면 CLI의 네이티브 설정을 확인하세요.",

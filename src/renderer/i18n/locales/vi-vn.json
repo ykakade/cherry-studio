@@ -2074,6 +2074,7 @@
   "error.diagnosis.mcp": "Kết nối máy chủ MCP thất bại, hãy kiểm tra xem dịch vụ có đang chạy không",
   "error.diagnosis.model": "Không tìm thấy mô hình hoặc bạn không có quyền truy cập",
   "error.diagnosis.model_conflict": "Mô hình chẩn đoán giống với mô hình đang gặp lỗi",
+  "error.diagnosis.model_disabled": "Mô hình {{model}} đã bị tắt hoặc không khả dụng. Hãy bật mô hình và nhà cung cấp của mô hình trong phần cài đặt, hoặc chọn mô hình khác.",
   "error.diagnosis.model_unavailable": "Mô hình {{model}} không còn tồn tại trong ứng dụng này. Hãy chọn mô hình khác.",
   "error.diagnosis.native_model.explanation": "Cấu hình gốc của tác nhân thiếu mục nhà cung cấp hoặc mô hình. Điều này không có nghĩa là mô hình chưa được cấu hình trong Cherry Studio.",
   "error.diagnosis.native_model.step": "Chọn lại mô hình trong Dịch vụ tác nhân. Nếu lỗi vẫn tiếp diễn, hãy kiểm tra cấu hình gốc của CLI.",

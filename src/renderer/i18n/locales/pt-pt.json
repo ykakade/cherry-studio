@@ -2074,6 +2074,7 @@
   "error.diagnosis.mcp": "Falha na ligação ao servidor MCP, verifique se o serviço está em execução",
   "error.diagnosis.model": "Modelo não encontrado ou sem acesso",
   "error.diagnosis.model_conflict": "O modelo de diagnóstico é igual ao modelo com erro",
+  "error.diagnosis.model_disabled": "O modelo {{model}} está desativado ou indisponível. Ative o modelo e o respetivo fornecedor nas definições ou escolha outro modelo.",
   "error.diagnosis.model_unavailable": "O modelo {{model}} já não existe nesta aplicação. Escolha outro modelo.",
   "error.diagnosis.native_model.explanation": "Falta uma entrada de fornecedor ou de modelo na configuração nativa do agente. Isto não significa que o modelo esteja em falta no Cherry Studio.",
   "error.diagnosis.native_model.step": "Volte a selecionar o modelo em Serviços de agentes. Se o erro persistir, verifique a configuração nativa da CLI.",

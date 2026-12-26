@@ -71,6 +71,15 @@ export const PI_TOOL_IMAGE_RESIZE = {
   maxBytes: Math.ceil(PI_TOOL_IMAGE_MAX_RAW_BYTES / 3) * 4
 } as const
 
+/**
+ * Rejects a saved selection the gateway would refuse at stream time, such as a disabled model or provider.
+ * A routed model has no address of its own: its router picks an available model for each step.
+ */
+export async function assertPiGatewayModelAvailable(model: Model): Promise<void> {
+  if (modelRouterRegistry.get(model.id)) return
+  await resolveGatewayModelAddress(formatGatewayModelId(model.providerId, getRawModelId(model)), true)
+}
+
 /** Native Pi protocols target Cherry's internal gateway; Cherry retains provider credentials and billing. */
 export async function createPiGatewayModelBinding(
   input: BindingInput,

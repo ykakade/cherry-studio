@@ -163,6 +163,7 @@ vi.mock('@renderer/data/DataApiService', async () => {
 
 const mocks = vi.hoisted(() => ({
   capture: vi.fn(),
+  available: vi.fn(async (_model: unknown): Promise<void> => {}),
   binding: vi.fn(),
   prompt: vi.fn(),
   mcpServers: vi.fn(),
@@ -226,7 +227,10 @@ vi.mock('@cherrystudio/agent-runtime-pi-durable', async (importOriginal) => {
     }
   }
 })
-vi.mock('./gatewayModelBinding', () => ({ createPiGatewayModelBinding: mocks.binding }))
+vi.mock('./gatewayModelBinding', () => ({
+  assertPiGatewayModelAvailable: mocks.available,
+  createPiGatewayModelBinding: mocks.binding
+}))
 vi.mock('@main/ai/agents/prompt/buildAgentPrompt', () => ({ buildAgentPrompt: mocks.prompt }))
 vi.mock('@main/ai/runtime/agentMcpServers', async (importOriginal) => ({
   ...(await importOriginal<typeof AgentMcpServers>()),
@@ -3114,6 +3118,54 @@ describe('desktop Pi Durable connection', () => {
       expect(JSON.stringify(firstRound.messages)).toContain('Mango recorded')
     }
   })
+
+  // #30335: a disabled selection was admitted natively, then failed at stream time with a bare gateway message.
+  it.each(['model', 'provider'] as const)(
+    'refuses a prompt before native admission while its %s is disabled, then accepts it once enabled',
+    async (disabled) => {
+      const gateway = await vi.importActual<typeof GatewayBinding>('./gatewayModelBinding')
+      mocks.available.mockImplementation((model) =>
+        gateway.assertPiGatewayModelAvailable(model as PiConnectionSnapshot['model'])
+      )
+      onTestFinished(() => void mocks.available.mockImplementation(async () => {}))
+      dbh.db
+        .insert(userProviderTable)
+        .values({ providerId: 'test', name: 'Provider', isEnabled: disabled !== 'provider', orderKey: 'a0' })
+        .run()
+      dbh.db
+        .insert(userModelTable)
+        .values({
+          id: modelId,
+          providerId: 'test',
+          modelId: 'test-model',
+          name: 'Model',
+          capabilities: ['function-call'],
+          supportsStreaming: true,
+          isEnabled: disabled !== 'model',
+          orderKey: 'a0'
+        })
+        .run()
+      const current = await connect()
+      const prompt = message('Hello')
+
+      await expect(current.connection.send({ message: prompt })).rejects.toThrow(
+        'Model "test:test-model" is not available through the API gateway'
+      )
+      expect(script.calls).toHaveLength(0)
+      expect(messages.hasContextInput(input.sessionId, current.connection.contextId!)).toBe(false)
+
+      // Goal status needs no model, so it still answers.
+      await current.connection.send({ message: message('/goal') })
+      await done(current.events)
+      expect(text(current.events)).toBe('No goal is set. Use /goal <objective> to create one.')
+
+      dbh.db.update(userProviderTable).set({ isEnabled: true }).run()
+      dbh.db.update(userModelTable).set({ isEnabled: true }).run()
+      await current.connection.send({ message: prompt })
+      await expect.poll(() => text(current.events)).toContain('Hello world')
+      expect(script.calls).toHaveLength(1)
+    }
+  )
 
   // Locally handled commands must keep their answer when the desktop consumes message projections.
   it('shows the goal command answer without starting a model turn', async () => {

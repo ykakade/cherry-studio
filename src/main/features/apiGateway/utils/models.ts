@@ -6,7 +6,7 @@ import { OAuthAuthenticationRequiredError } from '@main/services/oauth/errors'
 import { isManagedCherryAiDefaultModel, isManagedCherryCloudModel } from '@shared/data/presets/cherryai'
 import { type Model, parseUniqueModelId, type UniqueModelId } from '@shared/data/types/model'
 import type { Provider } from '@shared/data/types/provider'
-import { formatGatewayModelId } from '@shared/utils/apiGateway'
+import { formatGatewayModelId, gatewayModelUnavailableMessage } from '@shared/utils/apiGateway'
 import { isGatewayRoutableModel, isPublicGatewayRoutableModel, stripClaudeContextMarker } from '@shared/utils/model'
 import { isAgentOnlyProvider, isExternalCliProvider, isLoginBasedProvider } from '@shared/utils/provider'
 
@@ -135,7 +135,7 @@ export async function assertGatewayModelAccess(target: ResolvedGatewayModelAddre
       return undefined
     })
   if (!snapshot?.gatewayAvailableModelIds?.includes(target.uniqueModelId)) {
-    throw gatewayModelError(`Model "${address}" is not available through the API gateway`, 400)
+    throw gatewayModelError(gatewayModelUnavailableMessage(address), 400)
   }
 }
 
@@ -159,10 +159,10 @@ export async function resolveGatewayModelAddress(
   try {
     provider = providerService.getByProviderId(providerId)
   } catch {
-    throw gatewayModelError(`Model "${modelAddress}" is not available through the API gateway`, 400)
+    throw gatewayModelError(gatewayModelUnavailableMessage(modelAddress), 400)
   }
   if (isExternalCliProvider(provider)) {
-    throw gatewayModelError(`Model "${modelAddress}" is not available through the API gateway`, 400)
+    throw gatewayModelError(gatewayModelUnavailableMessage(modelAddress), 400)
   }
   if (isLoginBasedProvider(provider) && provider.authMethods?.includes('oauth')) {
     const authConfig = providerService.getAuthConfig(providerId)
@@ -171,7 +171,7 @@ export async function resolveGatewayModelAddress(
     }
   }
   if (!provider.isEnabled) {
-    throw gatewayModelError(`Model "${modelAddress}" is not available through the API gateway`, 400)
+    throw gatewayModelError(gatewayModelUnavailableMessage(modelAddress), 400)
   }
 
   const isRoutableModel = internal ? isGatewayRoutableModel : isPublicGatewayRoutableModel
@@ -189,7 +189,7 @@ export async function resolveGatewayModelAddress(
       ? candidates.find(({ id }) => id === normalizedApiModelId)
       : undefined)
   if (!match) {
-    throw gatewayModelError(`Model "${modelAddress}" is not available through the API gateway`, 400)
+    throw gatewayModelError(gatewayModelUnavailableMessage(modelAddress), 400)
   }
 
   return { providerId, apiModelId: match.id, uniqueModelId: match.candidate.id, provider, model: match.candidate }

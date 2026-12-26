@@ -2740,6 +2740,30 @@ required service tier.`
     expect(navigateErrorTarget).toHaveBeenCalledWith('/settings/provider?id=openai')
   })
 
+  // #30335: the model still exists, so the headline must point at enabling it rather than call it deleted.
+  it('explains a disabled model and opens the settings of its provider', () => {
+    const navigateErrorTarget = vi.fn()
+    mocks.actions = { navigateErrorTarget }
+    mocks.translations.set('error.diagnosis.model_disabled', enUS['error.diagnosis.model_disabled'])
+
+    render(
+      <ErrorBlock
+        partId="message-1-part-0"
+        error={{
+          name: 'Error',
+          message: 'Model "ollama:gemma3:27b" is not available through the API gateway',
+          stack: null
+        }}
+        message={message}
+      />
+    )
+
+    expect(screen.getByText(/^Model ollama\/gemma3:27b is disabled or unavailable\./)).toBeInTheDocument()
+    expect(screen.queryByText(/API gateway/)).toBeNull()
+    fireEvent.click(screen.getByText(GO_TO_SETTINGS_LABEL))
+    expect(navigateErrorTarget).toHaveBeenCalledWith('/settings/provider?id=ollama')
+  })
+
   it.each([
     'Cannot resolve modelId: not in request and assistant has no model',
     'Cannot resolve providerId: not in request and assistant has no model'

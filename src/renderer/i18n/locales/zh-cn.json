@@ -2074,6 +2074,7 @@
   "error.diagnosis.mcp": "MCP 服务连接失败，请检查服务是否已启动",
   "error.diagnosis.model": "模型不存在，或你无权访问该模型",
   "error.diagnosis.model_conflict": "诊断模型与出错模型相同，无法进行诊断",
+  "error.diagnosis.model_disabled": "模型 {{model}} 已停用或不可用。请在设置中启用该模型及其服务商，或选择其他模型。",
   "error.diagnosis.model_unavailable": "模型 {{model}} 在应用内已不存在，请重新选择模型",
   "error.diagnosis.native_model.explanation": "智能体原生配置中缺少服务商或模型。这不代表 Cherry Studio 中没有配置该模型。",
   "error.diagnosis.native_model.step": "在智能体服务中重新选择模型；若仍然报错，请检查 CLI 的原生配置。",

@@ -5,7 +5,12 @@ import {
   normalizeAntigravityModelPath
 } from '@cherrystudio/agent-runtime-antigravity-acp/terminal'
 import { CHERRYAI_DEFAULT_MODEL_ID, CHERRYAI_PROVIDER_ID } from '@shared/data/presets/cherryai'
-import { formatGatewayModelId, gatewayClientOrigin } from '@shared/utils/apiGateway'
+import {
+  formatGatewayModelId,
+  gatewayClientOrigin,
+  gatewayModelUnavailableMessage,
+  parseGatewayModelUnavailableMessage
+} from '@shared/utils/apiGateway'
 
 /** The gateway proxy's parse side (proxyStream.ts): split on the FIRST ':'. */
 function parseByFirstColon(gatewayModelId: string): { providerId: string; modelId: string } {
@@ -64,5 +69,17 @@ describe('gatewayClientOrigin', () => {
   it('leaves an ordinary host untouched', () => {
     expect(gatewayClientOrigin('127.0.0.1', 23333)).toBe('http://127.0.0.1:23333')
     expect(gatewayClientOrigin('localhost', 8080)).toBe('http://localhost:8080')
+  })
+})
+
+describe('parseGatewayModelUnavailableMessage', () => {
+  it('reads back the provider and the full tag of an Ollama model', () => {
+    const message = gatewayModelUnavailableMessage(formatGatewayModelId('ollama', 'gemma3:27b'))
+    expect(parseGatewayModelUnavailableMessage(message)).toEqual({ providerId: 'ollama', modelId: 'gemma3:27b' })
+  })
+
+  it('ignores a provider response that only quotes the refusal', () => {
+    const message = gatewayModelUnavailableMessage('ollama:gemma3:27b')
+    expect(parseGatewayModelUnavailableMessage(`upstream said: ${message}`)).toBeUndefined()
   })
 })
