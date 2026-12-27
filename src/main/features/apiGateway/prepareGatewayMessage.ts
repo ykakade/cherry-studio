@@ -10,6 +10,7 @@ import {
   resolveEndpointProviderOptionsKey
 } from '@main/ai/provider/endpoint'
 import { needsPlainToolReasoning, ToolContinuationRouteError } from '@main/ai/replay/routePolicy'
+import { attachAgentAudio } from '@main/ai/runtime/agentAudioInput'
 import type { CallOverrides, InProcessUsageContext } from '@main/ai/types'
 import { resolveAnthropicCacheSettings } from '@shared/ai/anthropicCache'
 import { isCodexProviderId } from '@shared/data/presets/codex'
@@ -163,8 +164,12 @@ export async function prepareGatewayMessage(
       }
     }
   }
+  const inputMessages =
+    config.agentContext && agentSessionId
+      ? await attachAgentAudio(convertedMessages, { sessionId: agentSessionId, provider, model, endpoint })
+      : convertedMessages
   const positionedMessages = positionInlineSystemMessages(
-    convertedMessages,
+    inputMessages,
     endpoint.endpointType,
     config.requestHeaders,
     claudeCodeSession !== undefined,

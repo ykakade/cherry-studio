@@ -61,3 +61,9 @@ export async function resolveReplayRouteId(provider: Provider, model: Model, res
     modelId: resolveWireModelId(model, resolvedEndpoint.endpointType)
   })
 }
+
+/** The AI SDK converter a chat request resolves to, without selecting credentials. */
+export async function resolveRuntimeProviderId(provider: Provider, model: Model, resolvedEndpoint: ResolvedEndpoint) {
+  const { config } = await resolveProviderAiSdkConfig(provider, model, { resolvedEndpoint, routeOnly: true })
+  return config.providerId
+}

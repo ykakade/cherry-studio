@@ -19,16 +19,21 @@ export function withAgentContext(
 
 /**
  * Build the user-turn content sent to an agent runtime. Agent runtimes are
- * filesystem agents (they have no native multimodal channel here), so attached
- * files are forwarded as their original filenames and absolute paths appended
- * to the text — the agent reads them with its own tools. Driver-neutral: shared
- * by the agent drivers to keep attachment handling consistent.
+ * filesystem agents, so attached files are forwarded as their original filenames
+ * and absolute paths appended to the text — the agent reads them with its own
+ * tools. `attachAgentAudio` finds these lines again to add native audio input.
+ * Driver-neutral: shared by the agent drivers to keep attachment handling consistent.
  */
 export function buildAgentUserContent(message: AgentSessionMessageEntity, context?: CherryMessagePart[]): string {
   message = withAgentContext(message, context)
   const text = extractAgentMessageText(message.data?.parts)
   const content = appendAgentAttachmentPaths(text, extractAttachments(message))
   return wrapAgentSessionDeliveryContent(message, content)
+}
+
+/** The model-visible line that names one attachment. */
+export function formatAgentAttachmentLine({ filename, path }: { filename?: string; path: string }): string {
+  return filename ? `- ${JSON.stringify(filename)}: ${path}` : `- ${path}`
 }
 
 /** Append original filenames beside managed paths so agents can distinguish opaque storage names. */
@@ -38,9 +43,7 @@ export function appendAgentAttachmentPaths(
 ): string {
   if (attachments.length === 0) return text
 
-  const list = attachments
-    .map(({ filename, path }) => (filename ? `- ${JSON.stringify(filename)}: ${path}` : `- ${path}`))
-    .join('\n')
+  const list = attachments.map(formatAgentAttachmentLine).join('\n')
   const section = `Attached files (read them with your tools using these absolute paths):\n${list}`
   return text.trim() ? `${text}\n\n${section}` : section
 }

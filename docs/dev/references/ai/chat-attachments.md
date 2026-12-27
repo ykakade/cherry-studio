@@ -7,6 +7,7 @@ sources:
   - src/main/ai/messages/attachmentWorkerClient.ts
   - src/main/ai/messages/attachmentTextExtraction.ts
   - src/main/ai/messages/fileProcessor.ts
+  - src/main/ai/runtime/agentAudioInput.ts
   - src/main/ai/runtime/aiSdk/params/nativeFileSupport.ts
   - src/main/ai/runtime/aiSdk/params/features/cherryInImageCompression.ts
   - src/main/ai/runtime/aiSdk/params/features/openaiVideo.ts
@@ -123,6 +124,25 @@ Only `fileEntryId`-backed (first-party chat) images enter the OCR path. Gateway 
 external file parts (no `fileEntryId`) are still eagerly materialized, but
 image/audio/video parts are omitted when native support is false. Other
 gateway/external file types keep their existing behavior.
+
+## Audio in Pi Agent sessions
+
+Agent runtimes receive attachments as file paths, and a Pi transcript holds only
+text and images. `attachAgentAudio` (`src/main/ai/runtime/agentAudioInput.ts`)
+therefore adds native audio at the in-process gateway boundary, after protocol
+conversion. It uses the same `resolveNativeFileSupport` decision as Chat and keeps
+the path in the text, so the Agent's tools can still open the file.
+
+- WAV and MP3 are sent. Other formats, and models or endpoints without audio
+  input, keep the path-only text. A model bound to Anthropic Messages or most
+  Responses endpoints has no audio input there.
+- Only audio the user attached or referenced in the session is eligible. A path
+  in message text, or in a delivery from another session, never causes a read.
+  An unmanaged path must resolve inside the session's working directory.
+- The newest recordings are kept within the upstream body limit. Recordings from
+  earlier turns also stay within the shared outbound media budget. An omitted,
+  missing or unreadable recording keeps its path.
+- Compaction summary requests carry no audio.
 
 ## Supported extensions (upload allowlist)
 

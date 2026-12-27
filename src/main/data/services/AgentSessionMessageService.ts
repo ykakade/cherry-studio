@@ -145,6 +145,7 @@ import {
   type MessageStatus,
   type CherryMessagePart,
   coerceSearchRole,
+  type FileUIPart,
   type MessageRuntimeStatsInput,
   type ModelSnapshot,
   withAnsweredModel
@@ -3632,6 +3633,29 @@ export class AgentSessionMessageService {
     return hydrateAgentSessionMessageRowsTx(database, attachAgentSessionMessagePartsTx(database, rows)).map((row) =>
       this.rowToEntity(row)
     )
+  }
+
+  /** Audio files the user attached in this session. Model-authored cross-session deliveries are excluded. */
+  listUserAudioParts(sessionId: string): FileUIPart[] {
+    const parts = sessionMessagePartsTable
+    return application
+      .get('DbService')
+      .getDb()
+      .select({ payload: parts.payload })
+      .from(parts)
+      .innerJoin(sessionMessagesTable, eq(parts.messageId, sessionMessagesTable.id))
+      .where(
+        and(
+          eq(parts.sessionId, sessionId),
+          eq(parts.type, 'file'),
+          eq(sessionMessagesTable.role, 'user'),
+          isNull(sessionMessagesTable.delivery),
+          sql`${parts.payload} ->> '$.mediaType' like 'audio/%'`
+        )
+      )
+      .orderBy(asc(parts.id))
+      .all()
+      .flatMap(({ payload }) => (payload.type === 'file' ? [payload] : []))
   }
 
   deleteSessionMessage(sessionId: string, messageId: string): void {
