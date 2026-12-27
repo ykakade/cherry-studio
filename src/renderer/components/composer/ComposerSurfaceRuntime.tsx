@@ -380,9 +380,12 @@ export interface ComposerSurfaceProps {
   /** The message column's side padding before the gutter, when the caller narrows it. */
   sidePaddingPx?: number
   onFocus?: () => void
-  voiceTarget?: { targetId: string; sourceEntityId: string }
+  /** `autoSend` lets a finished dictation send the draft when the user turned that option on. */
+  voiceTarget?: { targetId: string; sourceEntityId: string; autoSend?: boolean }
   /** @internal Keeps the outer deferred surface's voice binding stable while the editor swaps. */
   onInputAdapterChange?: (inputAdapter: QuickPanelInputAdapter | undefined) => void
+  /** @internal Reports the rich editor's send action to the outer deferred surface. */
+  onSubmitDraftChange?: (submit: (() => void) | undefined) => void
   /** Reports the mounted, editable input's focus action, or undefined while unavailable. */
   onFocusTargetChange?: (focus: (() => boolean) | undefined) => void
   /** @internal Marks the outer deferred surface's voice target from rich-editor interactions. */
@@ -721,6 +724,7 @@ export default function ComposerSurfaceRuntime({
   sidePaddingPx = COMPOSER_SIDE_PADDING_PX,
   onFocus,
   onInputAdapterChange,
+  onSubmitDraftChange,
   onFocusTargetChange,
   onVoiceTargetInteraction,
   voiceTarget,
@@ -1018,6 +1022,11 @@ export default function ComposerSurfaceRuntime({
     },
     [createEditorFocusRestoreSnapshot, focusEditor, shouldRestoreEditorFocus, showBlockedSendReason]
   )
+
+  useLayoutEffect(() => {
+    onSubmitDraftChange?.(() => submitDraft(false))
+    return () => onSubmitDraftChange?.(undefined)
+  }, [onSubmitDraftChange, submitDraft])
 
   const compactMeasurementInputsRef = useRef({
     draftTokens,

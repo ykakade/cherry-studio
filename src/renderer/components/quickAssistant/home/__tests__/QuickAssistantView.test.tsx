@@ -463,6 +463,22 @@ describe('QuickAssistantView', () => {
     expect(state.sendMessage).not.toHaveBeenCalled()
   })
 
+  it('sends the dictated text once when dictation submits it', async () => {
+    render(<QuickAssistantView draggable={false} />)
+    await waitFor(() => expect(state.voiceTargetRegistration).not.toBeNull())
+    const input = screen.getByTestId<HTMLInputElement>('quick-input')
+    fireEvent.change(input, { target: { value: 'say ' } })
+
+    act(() => {
+      state.voiceTargetRegistration?.replaceRange({ from: 4, to: 4 }, 'hello')
+      state.voiceTargetRegistration?.submit?.()
+    })
+
+    await waitFor(() => expect(state.sendMessage).toHaveBeenCalledOnce())
+    expect(state.sendMessage.mock.calls[0][0]).toEqual({ text: 'say hello' })
+    expect(input).toHaveValue('')
+  })
+
   it('unbinds the old input target and binds a distinct target when the temporary topic changes', async () => {
     const { rerender, unmount } = render(<QuickAssistantView draggable={false} />)
     await waitFor(() => expect(state.bindVoiceTarget).toHaveBeenCalledOnce())

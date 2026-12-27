@@ -615,6 +615,31 @@ describe('ComposerSurface', () => {
     view.unmount()
   })
 
+  it('sends dictated text through the rich composer once the runtime is mounted', async () => {
+    const onSendDraft = vi.fn()
+    function DeferredHarness() {
+      const [text, setText] = useState('typed ')
+      return (
+        <DeferredComposerSurface
+          {...baseProps}
+          text={text}
+          onTextChange={setText}
+          sendDisabled={!text}
+          onSendDraft={onSendDraft}
+          voiceTarget={{ targetId: 'runtime-dictation', sourceEntityId: 'topic', autoSend: true }}
+        />
+      )
+    }
+    const view = render(<DeferredHarness />)
+    await screen.findByTestId('composer-editor')
+    voiceTargetManager.markCurrent('runtime-dictation')
+    const binding = voiceTargetManager.captureCurrent()!
+    act(() => expect(voiceTargetManager.submit(binding)).toBe(true))
+    expect(onSendDraft).toHaveBeenCalledOnce()
+    view.unmount()
+    expect(voiceTargetManager.submit(binding)).toBe(false)
+  })
+
   it('makes the keyboard-focused rich composer toolbar the current voice target', async () => {
     const manager = new VoiceTargetManager()
     for (const targetId of ['previous-composer', 'composer']) {

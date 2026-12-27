@@ -41,7 +41,8 @@ describe('dictation shortcut settings', () => {
     expect(hold).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByRole('button', { name: 'Short press' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Clear Long press' })).toBeDisabled()
-    expect(screen.getByRole('switch')).toBeDisabled()
+    for (const toggle of screen.getAllByRole('switch')) expect(toggle).toBeDisabled()
+    expect(screen.getByRole('spinbutton')).toBeDisabled()
     expect(MockUsePreferenceUtils.getPreferenceValue('feature.voice.dictation.mouse_hold_enabled')).toBe(true)
     expect(MockUsePreferenceUtils.getPreferenceValue('feature.voice.dictation.hold_shortcut')).toBe('AltLeft')
     expect(MockUsePreferenceUtils.getPreferenceValue('feature.voice.dictation.toggle_shortcut')).toBe(
@@ -271,6 +272,33 @@ describe('dictation shortcut settings', () => {
     }
     expect(screen.getByRole('alert')).toHaveTextContent('already in use')
     expect(MockUsePreferenceUtils.getPreferenceValue(`feature.voice.dictation.${mode}_shortcut`)).toBe(original)
+  })
+  it('saves the hands-free options and bounds the silence duration', async () => {
+    const read = MockUsePreferenceUtils.getPreferenceValue
+    MockUsePreferenceUtils.setPreferenceValue('feature.voice.dictation.silence_stop_enabled', false)
+    MockUsePreferenceUtils.setPreferenceValue('feature.voice.dictation.silence_stop_seconds', 2)
+    MockUsePreferenceUtils.setPreferenceValue('feature.voice.dictation.auto_send_enabled', false)
+    const view = render(<DictationShortcutSettings />)
+    const seconds = screen.getByRole('spinbutton', { name: 'Silence before stopping (seconds)' })
+    expect(seconds).toBeDisabled()
+
+    await user.click(screen.getByRole('switch', { name: 'Stop on silence' }))
+    await user.click(screen.getByRole('switch', { name: 'Send after dictation' }))
+    await waitFor(() => expect(read('feature.voice.dictation.auto_send_enabled')).toBe(true))
+    expect(read('feature.voice.dictation.silence_stop_enabled')).toBe(true)
+
+    view.rerender(<DictationShortcutSettings />)
+    expect(seconds).toBeEnabled()
+    for (const [typed, saved] of [
+      ['2.5', 2.5],
+      ['0.1', 1],
+      ['60', 10]
+    ] as const) {
+      await user.clear(seconds)
+      await user.type(seconds, typed)
+      await user.tab()
+      await waitFor(() => expect(read('feature.voice.dictation.silence_stop_seconds')).toBe(saved))
+    }
   })
   it('clears a shortcut and leaves Escape as a recording cancellation', async () => {
     render(<DictationShortcutSettings />)

@@ -1,5 +1,6 @@
 import { loggerService } from '@logger'
 import { preferenceService } from '@renderer/data/PreferenceService'
+import { clampDictationSilenceSeconds } from '@renderer/utils/dictationSilence'
 import { isVoiceRecognitionOff } from '@renderer/utils/voiceRecognitionPreference'
 import type { TranscriptRevision, SpeechPcmChunk } from '@shared/ai/voice'
 import { voiceErrorCodes, type VoiceErrorReason } from '@shared/ipc/errors/voice'
@@ -7,6 +8,7 @@ import { voiceErrorCodes, type VoiceErrorReason } from '@shared/ipc/errors/voice
 import { createAudioSpectrum, type AudioSpectrum } from './audioSpectrum'
 import { microphoneErrorReason } from './microphoneDevices'
 import { PcmCapture } from './PcmCapture'
+import { createSilenceDetector, measureRms } from './silenceDetector'
 import {
   voiceService,
   type CreateRecordingInput,
@@ -22,6 +24,7 @@ import { voiceTargetManager, type CapturedVoiceTarget, type VoiceTargetInsertRes
 const RECORDING_MIME_TYPE = 'audio/webm;codecs=opus'
 const MAX_RECORDING_DURATION_MS = 300_000
 const ELAPSED_UPDATE_INTERVAL_MS = 1_000
+const SILENCE_SAMPLE_INTERVAL_MS = 50
 
 export type DictationPhase =
   | 'idle'
@@ -83,6 +86,7 @@ interface DictationTargetManager {
   captureCurrent(): CapturedVoiceTarget | null
   insert(binding: CapturedVoiceTarget, text: string): VoiceTargetInsertResult
   insertIntoCurrent(text: string, intent: 'user_recovery'): VoiceTargetInsertResult
+  submit(binding: CapturedVoiceTarget): boolean
 }
 
 interface DictationMediaRecorder {
@@ -133,6 +137,8 @@ interface ActiveDictation {
   recorderStopped?: Promise<void>
   resolveRecorderStopped?: () => void
   startedAt?: number
+  /** Pause that ends the recording; undefined when silence auto-stop is off. */
+  silenceMs?: number
   fileEntryId?: string
   transcription?: VoiceOperation<TranscriptionResult>
   stopTask?: Promise<void>
@@ -144,6 +150,13 @@ interface DictationRecovery {
   readonly runToken: symbol
   readonly generation: number
   readonly text: string
+}
+
+async function readSilenceMs(): Promise<number | undefined> {
+  if (!(await preferenceService.get('feature.voice.dictation.silence_stop_enabled'))) return undefined
+  return (
+    clampDictationSilenceSeconds(await preferenceService.get('feature.voice.dictation.silence_stop_seconds')) * 1_000
+  )
 }
 
 const voiceReasons = new Set<string>(Object.keys(voiceErrorCodes))
@@ -169,6 +182,7 @@ export class DictationService {
   private recovery?: DictationRecovery
   private elapsedTimer?: ReturnType<typeof setInterval>
   private maximumTimer?: ReturnType<typeof setTimeout>
+  private silenceTimer?: ReturnType<typeof setInterval>
   private timerOwner?: ActiveDictation
   private initialization?: { generation: number; promise: Promise<void> }
   private unsubscribePreference?: () => void
@@ -282,9 +296,11 @@ export class DictationService {
     if (!this.isRunCurrent(runToken, generation)) return
 
     let deviceId: string | null = null
+    let silenceMs: number | undefined
     let active: ActiveDictation | undefined
     try {
       deviceId = await this.readMicrophoneDeviceId()
+      silenceMs = await readSilenceMs()
       if (!this.isRunCurrent(runToken, generation)) return
       const admission = this.voice.startRecording({
         source: 'dictation',
@@ -296,6 +312,7 @@ export class DictationService {
         sessionId: admission.sessionId,
         target,
         preferences,
+        silenceMs,
         chunks: []
       }
       this.active = active
@@ -591,11 +608,22 @@ export class DictationService {
   }
 
   private async complete(active: ActiveDictation, text: string): Promise<void> {
+    // Read now rather than at the start, so turning the option off while speaking still prevents the send.
+    const autoSend =
+      active.target && text.trim() ? await preferenceService.get('feature.voice.dictation.auto_send_enabled') : false
+    if (!this.isCurrent(active)) return
     let inserted: VoiceTargetInsertResult = 'unavailable'
     try {
       if (active.target) inserted = this.targets.insert(active.target, text)
     } catch {
       inserted = 'unavailable'
+    }
+    if (active.target && inserted === 'inserted' && autoSend) {
+      try {
+        this.targets.submit(active.target)
+      } catch (error) {
+        loggerService.withContext('DictationService').warn('Could not send the dictated message', { error })
+      }
     }
     if (inserted === 'unavailable') {
       this.recovery = { runToken: active.runToken, generation: active.generation, text }
@@ -725,14 +753,30 @@ export class DictationService {
     this.maximumTimer = setTimeout(() => {
       if (this.isCurrent(active)) void this.stop()
     }, MAX_RECORDING_DURATION_MS)
+    this.watchSilence(active)
+  }
+
+  private watchSilence(active: ActiveDictation): void {
+    const analyser = active.pcm?.analyser ?? active.spectrum?.analyser
+    if (active.silenceMs === undefined || !analyser) return
+    const detector = createSilenceDetector(active.silenceMs)
+    const samples = new Float32Array(analyser.fftSize)
+    // Counts readings, not wall time: a throttled background window then stops late instead of mid-sentence.
+    this.silenceTimer = setInterval(() => {
+      if (!this.isCurrent(active) || this.snapshot.phase !== 'recording') return
+      analyser.getFloatTimeDomainData(samples)
+      if (detector.update(measureRms(samples), SILENCE_SAMPLE_INTERVAL_MS)) void this.stop()
+    }, SILENCE_SAMPLE_INTERVAL_MS)
   }
 
   private clearTimers(active?: ActiveDictation): void {
     if (active && this.timerOwner !== active) return
     if (this.elapsedTimer !== undefined) clearInterval(this.elapsedTimer)
     if (this.maximumTimer !== undefined) clearTimeout(this.maximumTimer)
+    if (this.silenceTimer !== undefined) clearInterval(this.silenceTimer)
     this.elapsedTimer = undefined
     this.maximumTimer = undefined
+    this.silenceTimer = undefined
     this.timerOwner = undefined
   }
 

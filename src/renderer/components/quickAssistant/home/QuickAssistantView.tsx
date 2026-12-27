@@ -306,6 +306,7 @@ const QuickAssistantView: FC<QuickAssistantViewProps> = ({ draggable = false, wi
   )
 
   const isStreaming = isPending
+  const [dictationSubmitPending, setDictationSubmitPending] = useState(false)
 
   const clear = useCallback(() => {
     void stopChat()
@@ -341,7 +342,8 @@ const QuickAssistantView: FC<QuickAssistantViewProps> = ({ draggable = false, wi
         setUserInputText(next)
         queueMicrotask(() => inputRef.current?.setSelectionRange(caret, caret))
         return true
-      }
+      },
+      submit: () => setDictationSubmitPending(true)
     })
   }, [dictationTargetId, temporaryTopicId])
 
@@ -469,6 +471,25 @@ const QuickAssistantView: FC<QuickAssistantViewProps> = ({ draggable = false, wi
     })
   }, [focusInput, isLoading, lastCompletedVoiceMessage])
 
+  const submitInput = () => {
+    if (isLoading || !requestText) return
+    if (route === 'home') {
+      featureMenusRef.current?.useFeature()
+    } else {
+      setRoute('chat')
+      handleSendMessage()
+      focusInput()
+    }
+  }
+
+  // The inserted transcript only reaches the request text with the next render, so send after it.
+  const submitDictation = useEffectEvent(submitInput)
+  useEffect(() => {
+    if (!dictationSubmitPending) return
+    setDictationSubmitPending(false)
+    submitDictation()
+  }, [dictationSubmitPending])
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing || e.key === 'Process') {
       return
@@ -479,15 +500,7 @@ const QuickAssistantView: FC<QuickAssistantViewProps> = ({ draggable = false, wi
       case 'NumpadEnter':
         if (isLoading) return
         e.preventDefault()
-        if (requestText) {
-          if (route === 'home') {
-            featureMenusRef.current?.useFeature()
-          } else {
-            setRoute('chat')
-            handleSendMessage()
-            focusInput()
-          }
-        }
+        submitInput()
         break
       case 'Backspace':
         if (userInputText.length === 0) {

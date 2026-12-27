@@ -1484,6 +1484,27 @@
       "description": "Physical key codes for application-local toggle dictation; empty disables the shortcut"
     },
     {
+      "targetKey": "feature.voice.dictation.silence_stop_enabled",
+      "type": "boolean",
+      "defaultValue": false,
+      "status": "classified",
+      "description": "Stop a dictation recording after the speaker goes quiet"
+    },
+    {
+      "targetKey": "feature.voice.dictation.silence_stop_seconds",
+      "type": "number",
+      "defaultValue": 2,
+      "status": "classified",
+      "description": "Seconds of silence after speech that end a dictation recording"
+    },
+    {
+      "targetKey": "feature.voice.dictation.auto_send_enabled",
+      "type": "boolean",
+      "defaultValue": false,
+      "status": "classified",
+      "description": "Send a chat, agent, or Quick Assistant message once its dictation is transcribed"
+    },
+    {
       "targetKey": "feature.agent.terminal.cursor_style",
       "type": "PreferenceTypes.TerminalCursorStyle",
       "defaultValue": "block",

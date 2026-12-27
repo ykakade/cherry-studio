@@ -45,6 +45,25 @@ export const entries: SettingsSearchEntry[] = [
     aliases: ['toggle dictation', '切换听写', 'Ctrl Alt']
   },
   {
+    anchorId: 'dictation-silence-stop',
+    titleKey: 'settings.voice.silence_stop.label',
+    descriptionKey: 'settings.voice.silence_stop.description',
+    groupKey: 'settings.voice.recognition.title',
+    aliases: ['silence', 'auto stop', 'hands-free', '静音', '自动停止']
+  },
+  {
+    anchorId: 'dictation-silence-seconds',
+    titleKey: 'settings.voice.silence_stop.seconds',
+    groupKey: 'settings.voice.recognition.title'
+  },
+  {
+    anchorId: 'dictation-auto-send',
+    titleKey: 'settings.voice.auto_send.label',
+    descriptionKey: 'settings.voice.auto_send.description',
+    groupKey: 'settings.voice.recognition.title',
+    aliases: ['auto send', 'hands-free', '自动发送']
+  },
+  {
     anchorId: 'speech-model',
     titleKey: 'settings.voice.speech.model',
     groupKey: 'settings.voice.speech.title',

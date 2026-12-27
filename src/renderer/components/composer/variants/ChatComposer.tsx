@@ -2468,7 +2468,7 @@ const ChatComposerInner = ({
               <Alert type="warning" showIcon message={nonChatReason} />
             ) : undefined
           }
-          voiceTarget={{ targetId: `composer:chat:${streamScopeKey}`, sourceEntityId: streamScopeKey }}
+          voiceTarget={{ targetId: `composer:chat:${streamScopeKey}`, sourceEntityId: streamScopeKey, autoSend: true }}
           text={text}
           onTextChange={handleTextChange}
           tokens={tokens}

@@ -144,13 +144,15 @@ function createHarness(
   }
   const targetManager = options.targetManager ?? new VoiceTargetManager()
   const replaceRange = vi.fn(() => true)
+  const submit = vi.fn()
   const owner = { closed: false } as Window
   const unbind = targetManager.bind({
     targetId: 'composer',
     owner,
     sourceEntityId: 'topic-a',
     captureReplaceRange: () => ({ from: 2, to: 5 }),
-    replaceRange
+    replaceRange,
+    submit
   })
   targetManager.markCurrent('composer')
   const clipboard = { writeText: vi.fn(async () => undefined) }
@@ -178,6 +180,7 @@ function createHarness(
     replaceRange,
     service,
     stream,
+    submit,
     targetManager,
     tracks,
     unbind,
@@ -192,6 +195,8 @@ async function startAndStop(service: DictationService): Promise<void> {
 
 beforeEach(async () => {
   await preferenceService.set('feature.voice.recognition.model_id', '')
+  await preferenceService.set('feature.voice.dictation.silence_stop_enabled', false)
+  await preferenceService.set('feature.voice.dictation.auto_send_enabled', false)
   vi.useRealTimers()
 })
 
@@ -1554,6 +1559,109 @@ describe('DictationService private recovery', () => {
     expect(harness.voice.retryTranscription).not.toHaveBeenCalled()
     await expect(harness.service.copyRecovery()).resolves.toBe(true)
     expect(harness.clipboard.writeText).toHaveBeenCalledWith('hello world')
+  })
+})
+
+describe('hands-free dictation', () => {
+  const AUTO_SEND = 'feature.voice.dictation.auto_send_enabled'
+
+  it('sends after inserting the transcript when auto-send is on', async () => {
+    await preferenceService.set(AUTO_SEND, true)
+    const harness = createHarness()
+    await startAndStop(harness.service)
+    expect(harness.replaceRange).toHaveBeenCalledWith({ from: 2, to: 5 }, 'hello world')
+    expect(harness.submit).toHaveBeenCalledOnce()
+    expect(harness.replaceRange.mock.invocationCallOrder[0]).toBeLessThan(harness.submit.mock.invocationCallOrder[0])
+    expect(harness.service.getSnapshot().phase).toBe('idle')
+  })
+
+  it('only fills the input by default', async () => {
+    const harness = createHarness()
+    await startAndStop(harness.service)
+    expect(harness.replaceRange).toHaveBeenCalledOnce()
+    expect(harness.submit).not.toHaveBeenCalled()
+  })
+
+  it('does not send once the option is turned off during the recording', async () => {
+    await preferenceService.set(AUTO_SEND, true)
+    const harness = createHarness()
+    await harness.service.start()
+    await preferenceService.set(AUTO_SEND, false)
+    await harness.service.stop()
+    expect(harness.replaceRange).toHaveBeenCalledOnce()
+    expect(harness.submit).not.toHaveBeenCalled()
+  })
+
+  it('does not send when the transcript could not be inserted, nor when it is recovered by hand', async () => {
+    await preferenceService.set(AUTO_SEND, true)
+    const harness = createHarness()
+    harness.replaceRange.mockReturnValueOnce(false)
+    await startAndStop(harness.service)
+    expect(harness.service.getSnapshot().phase).toBe('recovery')
+    expect(harness.service.insertRecovery()).toBe('inserted')
+    expect(harness.submit).not.toHaveBeenCalled()
+  })
+
+  it('does not send the existing draft when nothing was transcribed', async () => {
+    await preferenceService.set(AUTO_SEND, true)
+    const harness = createHarness()
+    harness.voice.transcribe.mockImplementationOnce(({ sessionId }) =>
+      operation(sessionId, 'request', Promise.resolve({ sessionId, requestId: 'request', text: ' ' }))
+    )
+    await startAndStop(harness.service)
+    expect(harness.submit).not.toHaveBeenCalled()
+  })
+
+  it('neither inserts nor sends when canceled while the option is being read', async () => {
+    const harness = createHarness()
+    await harness.service.start()
+    const reading = deferred<boolean>()
+    vi.mocked(preferenceService.get).mockImplementationOnce(() => reading.promise)
+    const stopping = harness.service.stop()
+    await vi.waitFor(() => expect(preferenceService.get).toHaveBeenLastCalledWith(AUTO_SEND))
+    await harness.service.cancel()
+    reading.resolve(true)
+    await stopping
+    expect(harness.replaceRange).not.toHaveBeenCalled()
+    expect(harness.submit).not.toHaveBeenCalled()
+    expect(harness.service.getSnapshot().phase).toBe('idle')
+  })
+
+  it('stops a complete recording after silence and transcribes it once', async () => {
+    await preferenceService.set('feature.voice.dictation.silence_stop_enabled', true)
+    await preferenceService.set('feature.voice.dictation.silence_stop_seconds', 2)
+    let level = 0.1
+    const node = { connect: vi.fn(), disconnect: vi.fn() }
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        createAnalyser = () => ({
+          ...node,
+          fftSize: 1024,
+          getFloatTimeDomainData: (samples: Float32Array) => samples.fill(level)
+        })
+        createMediaStreamSource = () => node
+        resume = async () => undefined
+        close = async () => undefined
+      }
+    )
+    vi.useFakeTimers()
+    try {
+      const harness = createHarness()
+      await harness.service.start()
+      await vi.advanceTimersByTimeAsync(1_000)
+      level = 0
+      await vi.advanceTimersByTimeAsync(1_900)
+      expect(harness.recorders[0].stop).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(200)
+      expect(harness.recorders[0].stop).toHaveBeenCalledOnce()
+      vi.useRealTimers()
+      await vi.waitFor(() => expect(harness.service.getSnapshot().phase).toBe('idle'))
+      expect(harness.voice.transcribe).toHaveBeenCalledOnce()
+      expect(harness.replaceRange).toHaveBeenCalledWith({ from: 2, to: 5 }, 'hello world')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

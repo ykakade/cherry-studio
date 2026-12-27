@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Button, HelpTooltip, Switch } from '@cherrystudio/ui'
+import { Button, HelpTooltip, InputNumber, Switch } from '@cherrystudio/ui'
 import { usePreference } from '@data/hooks/usePreference'
 import { SettingDivider, SettingRow, SettingRowTitle } from '@renderer/components/SettingsPrimitives'
 import { useCommandContextSnapshot, useCommandShortcutPreferences } from '@renderer/hooks/command'
@@ -13,6 +13,11 @@ import {
   hasDictationCommandConflict,
   parseDictationShortcut
 } from '@renderer/utils/dictationShortcut'
+import {
+  clampDictationSilenceSeconds,
+  DICTATION_SILENCE_MAX_SECONDS,
+  DICTATION_SILENCE_MIN_SECONDS
+} from '@renderer/utils/dictationSilence'
 import { isMac, isWin } from '@renderer/utils/platform'
 import { cn } from '@renderer/utils/style'
 import { getShortcutBindingFromKeyboardEvent, isShortcutModifier } from '@shared/utils/shortcut'
@@ -172,6 +177,68 @@ function ShortcutRow({ mode, disabled }: { mode: 'hold' | 'toggle'; disabled: bo
   )
 }
 
+function HandsFreeRows({ disabled }: { disabled: boolean }) {
+  const { t } = useTranslation()
+  const [silenceStop, setSilenceStop] = usePreference('feature.voice.dictation.silence_stop_enabled')
+  const [silenceSeconds, setSilenceSeconds] = usePreference('feature.voice.dictation.silence_stop_seconds')
+  const [autoSend, setAutoSend] = usePreference('feature.voice.dictation.auto_send_enabled')
+  const [saveFailed, setSaveFailed] = useState(false)
+  const save = (write: Promise<void>) => {
+    setSaveFailed(false)
+    return write.catch(() => setSaveFailed(true))
+  }
+  return (
+    <>
+      <SettingRow id="setting-voice-dictation-silence-stop" className="scroll-mt-6">
+        <SettingRowTitle className={cn('gap-1', disabled && 'text-muted-foreground')}>
+          <span>{t('settings.voice.silence_stop.label')}</span>
+          <HelpTooltip content={t('settings.voice.silence_stop.description')} placement="right" />
+        </SettingRowTitle>
+        <Switch
+          disabled={disabled}
+          aria-label={t('settings.voice.silence_stop.label')}
+          checked={silenceStop}
+          onCheckedChange={(value) => void save(setSilenceStop(value))}
+        />
+      </SettingRow>
+      <SettingDivider className={settingsFlatDividerClassName} />
+      <SettingRow id="setting-voice-dictation-silence-seconds" className="scroll-mt-6">
+        <SettingRowTitle className={cn((disabled || !silenceStop) && 'text-muted-foreground')}>
+          {t('settings.voice.silence_stop.seconds')}
+        </SettingRowTitle>
+        <InputNumber
+          className={cn(settingsControlClasses.compact, 'ml-auto h-8 text-right')}
+          disabled={disabled || !silenceStop}
+          aria-label={t('settings.voice.silence_stop.seconds')}
+          min={DICTATION_SILENCE_MIN_SECONDS}
+          max={DICTATION_SILENCE_MAX_SECONDS}
+          step={0.5}
+          value={silenceSeconds}
+          onBlur={(value) => save(setSilenceSeconds(clampDictationSilenceSeconds(value)))}
+        />
+      </SettingRow>
+      <SettingDivider className={settingsFlatDividerClassName} />
+      <SettingRow id="setting-voice-dictation-auto-send" className="scroll-mt-6">
+        <SettingRowTitle className={cn('gap-1', disabled && 'text-muted-foreground')}>
+          <span>{t('settings.voice.auto_send.label')}</span>
+          <HelpTooltip content={t('settings.voice.auto_send.description')} placement="right" />
+        </SettingRowTitle>
+        <Switch
+          disabled={disabled}
+          aria-label={t('settings.voice.auto_send.label')}
+          checked={autoSend}
+          onCheckedChange={(value) => void save(setAutoSend(value))}
+        />
+      </SettingRow>
+      {saveFailed && (
+        <p role="alert" className="text-sm text-error">
+          {t('settings.voice.status.operation_failed')}
+        </p>
+      )}
+    </>
+  )
+}
+
 export function DictationShortcutSettings({ disabled = false }: { disabled?: boolean }) {
   const { t } = useTranslation()
   const [mouseHold, setMouseHold] = usePreference('feature.voice.dictation.mouse_hold_enabled')
@@ -204,6 +271,8 @@ export function DictationShortcutSettings({ disabled = false }: { disabled?: boo
       <ShortcutRow mode="hold" disabled={disabled} />
       <SettingDivider className={settingsFlatDividerClassName} />
       <ShortcutRow mode="toggle" disabled={disabled} />
+      <SettingDivider className={settingsFlatDividerClassName} />
+      <HandsFreeRows disabled={disabled} />
     </>
   )
 }

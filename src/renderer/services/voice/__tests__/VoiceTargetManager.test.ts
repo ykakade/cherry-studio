@@ -7,6 +7,31 @@ function owner(closed = false): Window {
 }
 
 describe('VoiceTargetManager exact binding', () => {
+  it('submits only the captured binding, and only when the target holds a message', () => {
+    const manager = new VoiceTargetManager()
+    const submit = vi.fn()
+    const registration = {
+      targetId: 'composer',
+      owner: owner(),
+      sourceEntityId: 'topic-a',
+      captureReplaceRange: () => ({ from: 0, to: 0 }),
+      replaceRange: () => true
+    }
+    manager.bind({ ...registration, submit })
+    manager.markCurrent('composer')
+    const binding = manager.captureCurrent()!
+    expect(manager.submit(binding)).toBe(true)
+    expect(submit).toHaveBeenCalledOnce()
+
+    manager.bind({ ...registration, sourceEntityId: 'topic-b', submit })
+    expect(manager.submit(binding)).toBe(false)
+    expect(submit).toHaveBeenCalledOnce()
+
+    manager.bind(registration)
+    manager.markCurrent('composer')
+    expect(manager.submit(manager.captureCurrent()!)).toBe(false)
+  })
+
   it('publishes stable target availability across focus, rebind and stale cleanup', () => {
     const manager = new VoiceTargetManager()
     const snapshots: unknown[] = []

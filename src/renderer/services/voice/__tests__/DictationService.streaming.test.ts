@@ -18,6 +18,7 @@ function deferred<T>() {
 }
 beforeEach(async () => {
   await preferenceService.set('feature.voice.recognition.model_id', '')
+  await preferenceService.set('feature.voice.dictation.silence_stop_enabled', false)
 })
 
 const services: DictationService[] = []
@@ -40,7 +41,7 @@ function harness(mediaDevices?: Pick<MediaDevices, 'getUserMedia'>) {
     finish: vi.fn(async () => {})
   }
   const capture = {
-    analyser: undefined,
+    analyser: undefined as AnalyserNode | undefined,
     start: vi.fn(async () => {}),
     stop: () => tail.promise,
     cancel: vi.fn(async () => {})
@@ -77,6 +78,7 @@ function harness(mediaDevices?: Pick<MediaDevices, 'getUserMedia'>) {
     targets: {
       captureCurrent: () => null,
       insert: () => 'unavailable',
+      submit: () => false,
       insertIntoCurrent: (text) => {
         inserted.push(text)
         return 'inserted'
@@ -182,6 +184,38 @@ describe('streaming dictation lifecycle', () => {
     expect(h.service.insertRecovery()).toBe('inserted')
     expect(h.service.insertRecovery()).toBe('unavailable')
     expect(h.inserted).toEqual(['您好世界。'])
+  })
+
+  it.each([
+    [true, 'stopping'],
+    [false, 'recording']
+  ] as const)('ends the utterance on silence only when enabled (%s)', async (enabled, phase) => {
+    await preferenceService.set('feature.voice.dictation.silence_stop_enabled', enabled)
+    await preferenceService.set('feature.voice.dictation.silence_stop_seconds', 1.5)
+    vi.useFakeTimers()
+    try {
+      const h = harness()
+      let level = 0.1
+      h.capture.analyser = {
+        fftSize: 1024,
+        getFloatTimeDomainData: (samples: Float32Array) => samples.fill(level)
+      } as unknown as AnalyserNode
+      await h.service.start()
+      await vi.advanceTimersByTimeAsync(1_000)
+      level = 0
+      await vi.advanceTimersByTimeAsync(1_400)
+      expect(h.service.getSnapshot().phase).toBe('recording')
+      await vi.advanceTimersByTimeAsync(200)
+      expect(h.service.getSnapshot().phase).toBe(phase)
+      if (enabled) {
+        h.tail.resolve(1)
+        h.result.resolve({ text: 'done' })
+        await vi.waitFor(() => expect(h.service.getSnapshot().phase).toBe('recovery'))
+        expect(h.operation.finish).toHaveBeenCalledOnce()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('cancels on lock interruption and ignores late final text', async () => {

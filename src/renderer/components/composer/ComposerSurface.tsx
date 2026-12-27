@@ -5,6 +5,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
   useEffect,
+  useEffectEvent,
   useRef,
   useState
 } from 'react'
@@ -146,6 +147,12 @@ function DeferredComposerSurface(props: ComposerSurfaceProps) {
   }, [])
   const voiceTargetId = props.voiceTarget?.targetId
   const voiceSourceEntityId = props.voiceTarget?.sourceEntityId
+  const voiceAutoSend = props.voiceTarget?.autoSend === true
+  const runtimeSubmitRef = useRef<(() => void) | undefined>(undefined)
+  const handleSubmitDraftChange = useCallback((submit: (() => void) | undefined) => {
+    runtimeSubmitRef.current = submit
+  }, [])
+  const [voiceSubmitPending, setVoiceSubmitPending] = useState(false)
   const markVoiceTargetCurrent = useCallback(() => {
     if (voiceTargetId) voiceTargetManager.markCurrent(voiceTargetId)
   }, [voiceTargetId])
@@ -158,9 +165,10 @@ function DeferredComposerSurface(props: ComposerSurfaceProps) {
       owner: window,
       captureReplaceRange: () => voiceInputAdapterRef.current.captureReplaceRange?.() ?? null,
       replaceRange: (range, text) =>
-        editableRef.current !== false && (voiceInputAdapterRef.current.replaceRange?.(range, text) ?? false)
+        editableRef.current !== false && (voiceInputAdapterRef.current.replaceRange?.(range, text) ?? false),
+      ...(voiceAutoSend && { submit: () => setVoiceSubmitPending(true) })
     })
-  }, [voiceSourceEntityId, voiceTargetId])
+  }, [voiceAutoSend, voiceSourceEntityId, voiceTargetId])
 
   useEffect(() => {
     sendBlockedReasonRef.current = props.sendBlockedReason
@@ -189,6 +197,20 @@ function DeferredComposerSurface(props: ComposerSurfaceProps) {
     }),
     [props.draftTokens, props.text, props.tokens]
   )
+
+  // The inserted transcript only reaches `text` and `sendDisabled` with the next render, so send after it.
+  const submitVoiceDraft = useEffectEvent(() => {
+    // Saving an edit replaces the existing answer, so an edited message is never sent by voice.
+    if (props.editingState) return
+    if (runtimeSubmitRef.current) runtimeSubmitRef.current()
+    else if (props.sendDisabled) showBlockedSendReason()
+    else void props.onSendDraft(getFallbackDraft())
+  })
+  useEffect(() => {
+    if (!voiceSubmitPending) return
+    setVoiceSubmitPending(false)
+    submitVoiceDraft()
+  }, [voiceSubmitPending])
 
   // The fallback cannot rebase token offsets, render the editing header, grow beyond its fixed
   // two-line box, or represent structural variants, so hand those states to the runtime instead.
@@ -289,6 +311,7 @@ function DeferredComposerSurface(props: ComposerSurfaceProps) {
         initialTextSelection={selectionRef.current}
         deferredIntent={intentRef.current}
         onInputAdapterChange={handleInputAdapterChange}
+        onSubmitDraftChange={handleSubmitDraftChange}
         onFocusTargetChange={props.focusOnTabActivation || onFocusTargetChange ? handleFocusTargetChange : undefined}
         onVoiceTargetInteraction={markVoiceTargetCurrent}
       />

@@ -9,6 +9,8 @@ export interface VoiceTargetRegistration {
   readonly sourceEntityId: string
   readonly captureReplaceRange: () => VoiceReplaceRange | null
   readonly replaceRange: (range: VoiceReplaceRange, text: string) => boolean
+  /** Sends the target's current draft. Only targets that hold a message provide it. */
+  readonly submit?: () => void
 }
 
 export interface CapturedVoiceTarget {
@@ -90,24 +92,35 @@ export class VoiceTargetManager {
   }
 
   insert(binding: CapturedVoiceTarget, text: string): VoiceTargetInsertResult {
-    const target = this.targets.get(binding.targetId)
-    if (
-      !target ||
-      target.bindingToken !== binding.bindingToken ||
-      target.owner !== binding.owner ||
-      target.sourceEntityId !== binding.sourceEntityId ||
-      target.owner.closed
-    ) {
-      return 'unavailable'
-    }
+    const target = this.resolve(binding)
+    if (!target) return 'unavailable'
     const liveRange = captureRange(target)
     return liveRange && target.replaceRange(liveRange, text) ? 'inserted' : 'unavailable'
+  }
+
+  /** Sends the draft of the captured target; false when it is gone or does not hold a message. */
+  submit(binding: CapturedVoiceTarget): boolean {
+    const target = this.resolve(binding)
+    if (!target?.submit) return false
+    target.submit()
+    return true
   }
 
   insertIntoCurrent(text: string, intent: 'user_recovery'): VoiceTargetInsertResult {
     if (intent !== 'user_recovery') return 'unavailable'
     const binding = this.captureCurrent()
     return binding ? this.insert(binding, text) : 'unavailable'
+  }
+
+  private resolve(binding: CapturedVoiceTarget): RegisteredVoiceTarget | undefined {
+    const target = this.targets.get(binding.targetId)
+    return target &&
+      target.bindingToken === binding.bindingToken &&
+      target.owner === binding.owner &&
+      target.sourceEntityId === binding.sourceEntityId &&
+      !target.owner.closed
+      ? target
+      : undefined
   }
 
   private remove(target: RegisteredVoiceTarget): void {

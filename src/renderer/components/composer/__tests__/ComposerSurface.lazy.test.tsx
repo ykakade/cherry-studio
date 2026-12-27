@@ -231,6 +231,67 @@ describe('deferred ComposerSurface', () => {
     }
   })
 
+  it('sends the dictated text from the fallback only after it reaches the draft', () => {
+    function SendableHarness() {
+      const [text, setText] = useState('')
+      return (
+        <Harness
+          text={text}
+          onTextChange={setText}
+          sendDisabled={!text}
+          voiceTarget={{ targetId: 'composer', sourceEntityId: 'topic', autoSend: true }}
+        />
+      )
+    }
+    render(<SendableHarness />)
+    const manager = mocks.targetManager!
+    manager.markCurrent('composer')
+    const binding = manager.captureCurrent()!
+
+    act(() => {
+      expect(manager.insert(binding, 'hello')).toBe('inserted')
+      expect(manager.submit(binding)).toBe(true)
+    })
+
+    expect(mocks.onSendDraft).toHaveBeenCalledOnce()
+    expect(mocks.onSendDraft.mock.calls[0][0]).toMatchObject({ text: 'hello' })
+  })
+
+  it('explains a blocked dictated send and keeps the draft', () => {
+    render(
+      <Harness
+        text="hello"
+        sendDisabled
+        sendBlockedReason="Select a model"
+        voiceTarget={{ targetId: 'composer', sourceEntityId: 'topic', autoSend: true }}
+      />
+    )
+    const manager = mocks.targetManager!
+    manager.markCurrent('composer')
+    act(() => void manager.submit(manager.captureCurrent()!))
+    expect(mocks.onSendDraft).not.toHaveBeenCalled()
+    expect(mocks.toastError).toHaveBeenCalledWith('Select a model')
+  })
+
+  it('does not let dictation send from a composer that did not opt in or is editing a message', () => {
+    const target = { targetId: 'composer', sourceEntityId: 'topic' }
+    const view = render(<Harness text="prompt" voiceTarget={target} />)
+    const manager = mocks.targetManager!
+    manager.markCurrent('composer')
+    expect(manager.submit(manager.captureCurrent()!)).toBe(false)
+
+    view.rerender(
+      <Harness
+        text="prompt"
+        voiceTarget={{ ...target, autoSend: true }}
+        editingState={{} as ComposerSurfaceProps['editingState']}
+      />
+    )
+    manager.markCurrent('composer')
+    act(() => void manager.submit(manager.captureCurrent()!))
+    expect(mocks.onSendDraft).not.toHaveBeenCalled()
+  })
+
   it('accepts a normalized literal replacement at the fallback draft limit', () => {
     const text = ' '.repeat(COMPOSER_INPUT_MAX_LENGTH)
     const onTextChange = vi.fn()
