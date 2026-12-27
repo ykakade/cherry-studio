@@ -1,15 +1,17 @@
 /**
  * Vercel AI Gateway (`gateway`) provider, wrapped so Gemini chat-image models
  * generate images through the language API instead of the gateway's
- * `/image-model` route (which rejects them — see gatewayImageModel.ts).
+ * `/image-model` route (which rejects them — see gatewayImageModel.ts), and
+ * reasoning options reach the upstream provider (see gatewayReasoning.ts).
  */
 import { createGateway, type GatewayProvider, type GatewayProviderSettings } from '@ai-sdk/gateway'
-import { wrapImageModel } from 'ai'
+import { wrapImageModel, wrapLanguageModel } from 'ai'
 import { isPlainObject } from 'es-toolkit'
 
 import { withoutTrailingSlash } from '@shared/utils/api'
 
 import { createGatewayGeminiImageModel, isGatewayGeminiImageModel } from './gatewayImageModel'
+import { routeGatewayReasoningOptions } from './gatewayReasoning'
 
 export type { GatewayProviderSettings }
 
@@ -21,10 +23,23 @@ export function createGatewayWithImageModel(settings: GatewayProviderSettings = 
       : settings
   )
   const baseImageModel = provider.imageModel.bind(provider)
+  const baseLanguageModel = provider.languageModel.bind(provider)
+
+  const languageModel: GatewayProvider['languageModel'] = (modelId) =>
+    wrapLanguageModel({
+      model: baseLanguageModel(modelId),
+      middleware: {
+        specificationVersion: 'v3',
+        transformParams: async ({ params }) => ({
+          ...params,
+          providerOptions: routeGatewayReasoningOptions(modelId, params.providerOptions)
+        })
+      }
+    })
 
   const imageModel = (modelId: string) =>
     isGatewayGeminiImageModel(modelId)
-      ? createGatewayGeminiImageModel(provider.languageModel(modelId), modelId)
+      ? createGatewayGeminiImageModel(baseLanguageModel(modelId), modelId)
       : wrapImageModel({
           model: baseImageModel(modelId),
           middleware: {
@@ -60,6 +75,10 @@ export function createGatewayWithImageModel(settings: GatewayProviderSettings = 
             }
           }
         })
+
+  // `provider.chat` is an alias too, so both entry points must be overridden.
+  provider.languageModel = languageModel
+  provider.chat = languageModel
 
   // `@ai-sdk/gateway` aliases `provider.image = provider.imageModel` at
   // creation, so both must be overridden or `.image()` keeps hitting the

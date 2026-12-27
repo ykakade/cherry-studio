@@ -442,6 +442,34 @@ describe('toCreateModelDto', () => {
     expect(dto.contextWindow).toBe(40960)
   })
 
+  it('persists declared limits, modalities and pricing only when no preset supplies them', () => {
+    const declared = {
+      inputModalities: ['text' as const, 'image' as const],
+      outputModalities: ['text' as const],
+      maxOutputTokens: 4_194_304,
+      pricing: {
+        input: { perMillionTokens: 0.05, currency: 'USD' as const },
+        output: { perMillionTokens: 0.25, currency: 'USD' as const }
+      }
+    }
+    const model = {
+      id: 'gateway::subquadratic/subq-savant-1.5' as const,
+      providerId: 'gateway',
+      apiModelId: 'subquadratic/subq-savant-1.5',
+      name: 'SubQ Savant 1.5',
+      capabilities: [],
+      supportsStreaming: true,
+      isEnabled: true,
+      isHidden: false,
+      ...declared
+    }
+
+    expect(toCreateModelDto('gateway', model)).toMatchObject(declared)
+
+    const presetDto = toCreateModelDto('gateway', { ...model, presetModelId: 'subq-savant-1-5' })
+    for (const field of Object.keys(declared)) expect(presetDto).not.toHaveProperty(field)
+  })
+
   it('omits contextWindow when the model has none', () => {
     const dto = toCreateModelDto('ollama', {
       id: 'ollama::acme:latest',
@@ -502,7 +530,7 @@ describe('resolveProviderReasoningForManualAdd', () => {
   ]
   const openRouter = { id: 'openrouter', presetProviderId: 'openrouter' }
 
-  it('skips network and registry calls entirely for non-OpenRouter providers', async () => {
+  it('skips network and registry calls entirely for providers without inline reasoning metadata', async () => {
     const reasonings = await resolveProviderReasoningForManualAdd({ id: 'ollama', presetProviderId: 'ollama' }, [
       'custom-thinker'
     ])
@@ -537,6 +565,25 @@ describe('resolveProviderReasoningForManualAdd', () => {
 
     expect(reasonings.get('stealth/crouton-alpha')).toEqual({ controls: providerControls })
     expect(reasonings.has('anthropic/claude-sonnet-4.5')).toBe(false)
+  })
+
+  it('extracts intrinsic controls for an unregistered Vercel AI Gateway model', async () => {
+    dataApiGetMock.mockResolvedValue([])
+    listModelsMock.mockResolvedValue({
+      models: [
+        {
+          id: 'gateway::subquadratic/subq-savant-1.5',
+          apiModelId: 'subquadratic/subq-savant-1.5',
+          reasoning: { controls: providerControls, selectableEfforts: ['max', 'xhigh', 'high'] }
+        }
+      ]
+    })
+
+    const reasonings = await resolveProviderReasoningForManualAdd({ id: 'gateway', presetProviderId: 'gateway' }, [
+      'subquadratic/subq-savant-1.5'
+    ])
+
+    expect(reasonings.get('subquadratic/subq-savant-1.5')).toEqual({ controls: providerControls })
   })
 
   it('releases a manual add when the OpenRouter catalog times out', async () => {

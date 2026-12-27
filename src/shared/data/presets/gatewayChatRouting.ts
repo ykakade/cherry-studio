@@ -101,6 +101,22 @@ export function resolveDmxapiEndpointType(modelId: string): EndpointType {
   return resolveDmxapiChatRoute(modelId).endpointType
 }
 
+/** The creator segment of a Vercel AI Gateway model id (`<creator>/<model>`). */
+export function getVercelGatewayCreator(modelId: string): string | undefined {
+  const separator = modelId.indexOf('/')
+  return separator > 0 ? modelId.slice(0, separator).toLowerCase() : undefined
+}
+
+/**
+ * Vercel AI Gateway speaks one endpoint for every model but forwards reasoning options verbatim
+ * to the serving provider, so the reasoning dialect follows the model's creator, not the endpoint.
+ */
+export function resolveVercelGatewayReasoningFormat(modelId: string): 'anthropic' | 'gemini' | undefined {
+  const creator = getVercelGatewayCreator(modelId)
+  if (creator === 'anthropic') return 'anthropic'
+  return creator === 'google' && /^google\/gemini-/i.test(modelId) ? 'gemini' : undefined
+}
+
 const GATEWAY_MODEL_ROUTERS: Partial<Record<string, (modelId: string) => GatewayModelRoute>> = {
   [SystemProviderIds.aihubmix]: resolveAihubmixChatRoute,
   [SystemProviderIds.dmxapi]: resolveDmxapiChatRoute

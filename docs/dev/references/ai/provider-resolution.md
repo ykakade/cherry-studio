@@ -48,6 +48,12 @@ variant suffix if the endpoint type has one, falls back to
 carried through `SdkConfig`; reasoning encoders consume the resolved namespace
 and never inspect provider or model ids themselves.
 
+Vercel AI Gateway is the exception: every model uses one endpoint, and the gateway
+forwards `providerOptions.<provider>` verbatim while reading `providerOptions.gateway`
+for routing only. `ProviderRegistryService` therefore picks the reasoning dialect from
+the model's creator, and `custom/gateway/gatewayReasoning.ts` moves the encoded options
+into the namespaces of the providers that can serve the model.
+
 ```ts
 // Full resolver — 6 lines
 export function resolveAiSdkProviderId(provider, endpointType) {

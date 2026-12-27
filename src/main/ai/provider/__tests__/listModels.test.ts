@@ -103,6 +103,7 @@ vi.mock('@ai-sdk/provider-utils', async (importOriginal) => {
 
 // Import the SUT after the mocks are declared.
 const { listModels } = await import('../listModels')
+const { VercelGatewayCatalogResponseSchema } = await import('../listModelsSchemas')
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -1694,16 +1695,33 @@ describe('listModels — gatewayFetcher (Vercel AI Gateway /v3/ai/config)', () =
     })
   }
 
-  it('hits /v3/ai/config with the protocol-version header (not the @ai-sdk/gateway path)', async () => {
-    aiSdkGetFromApiMock.mockResolvedValue({
-      value: {
-        models: [{ id: 'openai/gpt-4o', name: 'GPT-4o', description: 'omni', specification: { provider: 'openai' } }]
-      }
+  /** Serve both endpoints, running the catalog through the schema the fetcher passes. */
+  function mockGatewayResponses(models: object[], catalog: object[] | Error = []) {
+    aiSdkGetFromApiMock.mockImplementation(async ({ url }: { url: string }) => {
+      if (url.endsWith('/v3/ai/config')) return { value: { models } }
+      if (catalog instanceof Error) throw catalog
+      return { value: VercelGatewayCatalogResponseSchema.parse({ data: catalog }) }
     })
+  }
+
+  const SUBQ = {
+    id: 'subquadratic/subq-savant-1.5',
+    type: 'language',
+    context_window: 4_194_304,
+    max_tokens: 4_194_304,
+    tags: ['implicit-caching', 'reasoning', 'structured-output', 'tool-use', 'vision'],
+    modalities: { input: ['text', 'image', 'pdf'], output: ['text'] },
+    reasoning_options: [{ type: 'effort', values: ['low', 'high', 'max', 'future-tier'] }],
+    pricing: { input: '0.0000003', output: '0.00000025', input_cache_read: '0.000000005' }
+  }
+
+  it('hits /v3/ai/config with the protocol-version header (not the @ai-sdk/gateway path)', async () => {
+    mockGatewayResponses([
+      { id: 'openai/gpt-4o', name: 'GPT-4o', description: 'omni', specification: { provider: 'openai' } }
+    ])
 
     const { models } = await listModels(makeGatewayProvider())
 
-    expect(aiSdkGetFromApiMock).toHaveBeenCalledTimes(1)
     const call = aiSdkGetFromApiMock.mock.calls[0][0] as { url: string; headers: Record<string, string> }
     expect(call.url).toBe('https://ai-gateway.vercel.sh/v3/ai/config')
     expect(call.headers['ai-gateway-protocol-version']).toBe('0.0.1')
@@ -1715,17 +1733,111 @@ describe('listModels — gatewayFetcher (Vercel AI Gateway /v3/ai/config)', () =
   })
 
   it('dedups models returned with duplicate ids', async () => {
-    aiSdkGetFromApiMock.mockResolvedValue({
-      value: {
-        models: [
-          { id: 'openai/gpt-4o', name: 'GPT-4o' },
-          { id: 'openai/gpt-4o', name: 'GPT-4o (dup)' }
-        ]
-      }
-    })
+    mockGatewayResponses([
+      { id: 'openai/gpt-4o', name: 'GPT-4o' },
+      { id: 'openai/gpt-4o', name: 'GPT-4o (dup)' }
+    ])
 
     const { models } = await listModels(makeGatewayProvider())
     expect(models).toHaveLength(1)
+  })
+
+  it('carries limits, modalities, capabilities, reasoning and pricing from the public catalog', async () => {
+    mockGatewayResponses([{ id: SUBQ.id, name: 'SubQ Savant 1.5' }], [SUBQ, { id: 'openai/gpt-6-astra-batch' }])
+
+    const { models } = await listModels(makeGatewayProvider(), undefined, { throwOnError: true })
+
+    // The catalog also names models the SDK route cannot serve; those must not become selectable.
+    expect(models.map((m) => m.apiModelId)).toEqual([SUBQ.id])
+    expect(models[0]).toMatchObject({
+      name: 'SubQ Savant 1.5',
+      contextWindow: 4_194_304,
+      maxOutputTokens: 4_194_304,
+      inputModalities: ['text', 'image'],
+      outputModalities: ['text'],
+      reasoning: {
+        controls: [{ kind: 'effort', values: ['low', 'high', 'max'] }],
+        selectableEfforts: ['low', 'high', 'max']
+      },
+      pricing: {
+        input: { perMillionTokens: 0.3, currency: 'USD' },
+        output: { perMillionTokens: 0.25, currency: 'USD' },
+        cacheRead: { perMillionTokens: 0.005, currency: 'USD' }
+      }
+    })
+    expect(new Set(models[0].capabilities)).toEqual(
+      new Set([
+        MODEL_CAPABILITY.REASONING,
+        MODEL_CAPABILITY.STRUCTURED_OUTPUT,
+        MODEL_CAPABILITY.FUNCTION_CALL,
+        MODEL_CAPABILITY.IMAGE_RECOGNITION
+      ])
+    )
+  })
+
+  it('keeps long-context prices, holding the flat rate for untiered dimensions', async () => {
+    const pricing = {
+      input: '0.000002',
+      output: '0.000012',
+      input_cache_read: '0.0000002',
+      input_tiers: [
+        { cost: '0.000002', min: 0, max: 272000 },
+        { cost: '0.000004', min: 272000 }
+      ],
+      output_tiers: [
+        { cost: '0.000012', min: 0, max: 272000 },
+        { cost: '0.000018', min: 272000 }
+      ]
+    }
+    mockGatewayResponses([{ id: SUBQ.id }], [{ ...SUBQ, pricing }])
+
+    const { models } = await listModels(makeGatewayProvider())
+
+    expect(models[0].pricing?.inputTokenTiers).toEqual([
+      {
+        minInputTokens: 272_000,
+        input: { perMillionTokens: 4, currency: 'USD' },
+        output: { perMillionTokens: 18, currency: 'USD' },
+        cacheRead: { perMillionTokens: 0.2, currency: 'USD' }
+      }
+    ])
+  })
+
+  it('derives the capability of non-language models from their type and drops zero limits', async () => {
+    mockGatewayResponses(
+      [{ id: 'cohere/embed-v4.0' }, { id: 'cohere/rerank-v4' }],
+      [
+        { id: 'cohere/embed-v4.0', type: 'embedding', context_window: 128_000, max_tokens: 0, tags: ['vision'] },
+        { id: 'cohere/rerank-v4', type: 'reranking', context_window: 0, max_tokens: 0 }
+      ]
+    )
+
+    const { models } = await listModels(makeGatewayProvider())
+
+    expect(models.map((m) => m.capabilities)).toEqual([[MODEL_CAPABILITY.EMBEDDING], [MODEL_CAPABILITY.RERANK]])
+    expect(models[0].contextWindow).toBe(128_000)
+    expect(models[0]).not.toHaveProperty('maxOutputTokens')
+    expect(models[1]).not.toHaveProperty('contextWindow')
+  })
+
+  it('drops only the catalog fields whose shape changed', async () => {
+    mockGatewayResponses([{ id: SUBQ.id }], [{ ...SUBQ, context_window: '4M', pricing: 'free', tags: { a: 1 } }])
+
+    const { models } = await listModels(makeGatewayProvider(), undefined, { throwOnError: true })
+
+    expect(models[0]).not.toHaveProperty('contextWindow')
+    expect(models[0]).not.toHaveProperty('pricing')
+    expect(models[0].maxOutputTokens).toBe(4_194_304)
+    expect(models[0].capabilities).toEqual([MODEL_CAPABILITY.REASONING])
+  })
+
+  it('still lists models when the catalog is unavailable', async () => {
+    mockGatewayResponses([{ id: 'openai/gpt-4o', name: 'GPT-4o' }], new Error('catalog down'))
+
+    const { models } = await listModels(makeGatewayProvider(), undefined, { throwOnError: true })
+
+    expect(models).toHaveLength(1)
+    expect(models[0]).toMatchObject({ name: 'GPT-4o', capabilities: [] })
   })
 })
 

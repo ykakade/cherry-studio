@@ -56,6 +56,7 @@ import type { StoredEndpointConfigOverride } from '@data/db/schemas/userProvider
 import { loggerService } from '@logger'
 import { ErrorCode, isDataApiError } from '@shared/data/api/errors'
 import type { ProviderPreset, ProviderPresetField } from '@shared/data/api/schemas/providers'
+import { resolveVercelGatewayReasoningFormat } from '@shared/data/presets/gatewayChatRouting'
 import type {
   Currency,
   ImageGenerationSupport,
@@ -68,6 +69,7 @@ import type {
 import { createUniqueModelId, CURRENCY, ReasoningSummarySchema } from '@shared/data/types/model'
 import type { EndpointConfig, Provider, ProviderWebsites } from '@shared/data/types/provider'
 import { projectModelParameterSupport } from '@shared/utils/model'
+import { SystemProviderIds } from '@shared/utils/systemProviderId'
 
 import { getDataService, registerDataService } from './dataServiceRegistry'
 import { resolveRegistryPaths } from './utils/registryDataPaths'
@@ -1079,6 +1081,19 @@ class ProviderRegistryService {
     )
   }
 
+  private resolveReasoningFormat(
+    profileProvider: ReturnType<ProviderRegistryService['findProfileProvider']>,
+    endpointType: EndpointType | undefined,
+    modelId: string | undefined
+  ): ProviderReasoningFormat | undefined {
+    if (!endpointType) return undefined
+    if (profileProvider?.id === SystemProviderIds.gateway && endpointType === ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS) {
+      const format = modelId ? resolveVercelGatewayReasoningFormat(modelId) : undefined
+      if (format) return { type: format }
+    }
+    return profileProvider?.endpointConfigs?.[endpointType]?.reasoningFormat
+  }
+
   private resolveProfileForModelData(
     context: ReasoningProviderContext,
     presetModel: ProtoModelConfig | null,
@@ -1100,7 +1115,7 @@ class ProviderRegistryService {
       (inferredControls ? { controls: inferredControls } : undefined)
     const resolved = resolveReasoningProfileFromRegistry({
       endpointType,
-      format: endpointType ? profileProvider?.endpointConfigs?.[endpointType]?.reasoningFormat : undefined,
+      format: this.resolveReasoningFormat(profileProvider, endpointType, fallbackModelId),
       contract,
       wireDialect: reasoning?.wireDialect,
       reasoningSummary: endpointType ? context.endpointConfigs?.[endpointType]?.dialect?.reasoningSummary : undefined
@@ -1174,7 +1189,7 @@ class ProviderRegistryService {
 
     const resolved = resolveReasoningProfileFromRegistry({
       endpointType: effectiveEndpoint,
-      format: effectiveEndpoint ? profileProvider?.endpointConfigs?.[effectiveEndpoint]?.reasoningFormat : undefined,
+      format: this.resolveReasoningFormat(profileProvider, effectiveEndpoint, model.apiModelId),
       contract,
       wireDialect,
       reasoningSummary: effectiveEndpoint

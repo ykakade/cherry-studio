@@ -60,6 +60,7 @@ import { COPILOT_DEFAULT_HEADERS } from './constants'
 import { listWorkflows } from './custom/comfyui/comfyuiWorkflowDiscovery'
 import { partitionListableWorkflows } from './custom/comfyui/comfyuiWorkflows'
 import { parseOpenRouterReasoningMetadata } from './listModels/openRouterReasoning'
+import { parseVercelGatewayMetadata, type VercelGatewayCatalogEntry } from './listModels/vercelGateway'
 import {
   createVertexModelListRequest,
   DEFAULT_VERTEX_MODEL_PUBLISHERS,
@@ -84,6 +85,7 @@ import {
   PoeModelsResponseSchema,
   TogetherModelsResponseSchema,
   TokenDanceModelsResponseSchema,
+  VercelGatewayCatalogResponseSchema,
   VercelGatewayModelsResponseSchema,
   VertexPublisherModelsResponseSchema
 } from './listModelsSchemas'
@@ -918,27 +920,45 @@ const aiHubMixFetcher: ModelFetcher = {
 /** Vercel AI Gateway: hits /v3/ai/config directly with `ai-gateway-protocol-version` header
  *  instead of going through `@ai-sdk/gateway`'s `getAvailableModels()`. The SDK validates the
  *  response against a strict schema that breaks whenever Vercel evolves the registry, so we
- *  parse with `z.looseObject` here to keep listing resilient. Inference still uses the SDK. */
+ *  parse with `z.looseObject` here to keep listing resilient. Inference still uses the SDK.
+ *  That list stays authoritative for which models exist; the public `/v1/models` catalog, which
+ *  also names models the SDK route cannot serve, only contributes the metadata it lacks. */
 const gatewayFetcher: ModelFetcher = {
   match: (p) => isAIGatewayProvider(p),
   fetch: async (provider, signal) => {
-    const response = await getFromApi({
-      url: `https://ai-gateway.vercel.sh/v3/ai/config`,
-      headers: {
-        ...defaultHeaders(provider),
-        'ai-gateway-protocol-version': '0.0.1'
-      },
-      responseSchema: VercelGatewayModelsResponseSchema,
-      abortSignal: signal
-    })
-    return listing(
-      dedup(response.models, (m) => m.id).map((m) =>
-        toModel(m.id, provider, {
-          name: m.name || m.id,
-          description: m.description,
-          ownedBy: m.specification?.provider
+    const [response, catalog] = await Promise.all([
+      getFromApi({
+        url: `https://ai-gateway.vercel.sh/v3/ai/config`,
+        headers: {
+          ...defaultHeaders(provider),
+          'ai-gateway-protocol-version': '0.0.1'
+        },
+        responseSchema: VercelGatewayModelsResponseSchema,
+        abortSignal: signal
+      }),
+      getFromApi({
+        url: 'https://ai-gateway.vercel.sh/v1/models',
+        headers: defaultHeaders(provider),
+        responseSchema: VercelGatewayCatalogResponseSchema,
+        abortSignal: signal
+      }).catch((error) =>
+        recoverOptionalModelListFailure<VercelGatewayCatalogEntry>(error, {
+          providerId: provider.id,
+          endpoint: 'vercel-gateway-catalog'
         })
       )
+    ])
+    const catalogById = new Map(catalog.data.map((entry) => [entry.id, entry]))
+    return listing(
+      dedup(response.models, (m) => m.id).map((m) => {
+        const entry = catalogById.get(m.id)
+        return toModel(m.id, provider, {
+          name: m.name || m.id,
+          description: m.description,
+          ownedBy: m.specification?.provider,
+          ...(entry ? parseVercelGatewayMetadata(entry) : {})
+        })
+      })
     )
   }
 }

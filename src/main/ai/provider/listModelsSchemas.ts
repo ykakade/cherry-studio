@@ -325,6 +325,48 @@ export const VercelGatewayModelsResponseSchema = z.object({
   )
 })
 
+// === Vercel AI Gateway catalog (/v1/models) ===
+
+// Metadata is optional enrichment: a field that changes shape is dropped instead of failing the list.
+const VercelGatewayPricingTiersSchema = z
+  .array(z.looseObject({ cost: z.string(), min: z.number().optional() }))
+  .optional()
+  .catch(undefined)
+const optionalString = z.string().optional().catch(undefined)
+const optionalNumber = z.number().nonnegative().optional().catch(undefined)
+const optionalTokenLimit = z.number().int().nonnegative().optional().catch(undefined)
+const optionalStrings = z.array(z.string()).optional().catch(undefined)
+
+export const VercelGatewayCatalogResponseSchema = z.object({
+  data: z.array(
+    z.looseObject({
+      id: z.string(),
+      type: optionalString,
+      context_window: optionalTokenLimit,
+      max_tokens: optionalTokenLimit,
+      tags: optionalStrings,
+      modalities: z.looseObject({ input: optionalStrings, output: optionalStrings }).optional().catch(undefined),
+      reasoning_options: z
+        .array(z.looseObject({ type: z.string(), values: optionalStrings, min: optionalNumber, max: optionalNumber }))
+        .optional()
+        .catch(undefined),
+      pricing: z
+        .looseObject({
+          input: optionalString,
+          output: optionalString,
+          input_cache_read: optionalString,
+          input_cache_write: optionalString,
+          input_tiers: VercelGatewayPricingTiersSchema,
+          output_tiers: VercelGatewayPricingTiersSchema,
+          input_cache_read_tiers: VercelGatewayPricingTiersSchema,
+          input_cache_write_tiers: VercelGatewayPricingTiersSchema
+        })
+        .optional()
+        .catch(undefined)
+    })
+  )
+})
+
 // === Anthropic (/v1/models) ===
 
 export const AnthropicModelsResponseSchema = z.object({

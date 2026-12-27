@@ -68,6 +68,18 @@ function getRawModelId(model: Pick<Partial<Model>, 'apiModelId' | 'id'>): string
   return model.apiModelId ?? (model.id ? parseUniqueModelId(model.id).modelId : '')
 }
 
+function pickDeclaredMetadata(
+  model: Model
+): Pick<CreateModelDto, 'inputModalities' | 'outputModalities' | 'maxInputTokens' | 'maxOutputTokens' | 'pricing'> {
+  return {
+    ...(model.inputModalities?.length ? { inputModalities: [...model.inputModalities] } : {}),
+    ...(model.outputModalities?.length ? { outputModalities: [...model.outputModalities] } : {}),
+    ...(model.maxInputTokens ? { maxInputTokens: model.maxInputTokens } : {}),
+    ...(model.maxOutputTokens ? { maxOutputTokens: model.maxOutputTokens } : {}),
+    ...(model.pricing ? { pricing: model.pricing } : {})
+  }
+}
+
 export function toCreateModelDto(
   providerId: string,
   model: Model,
@@ -88,16 +100,18 @@ export function toCreateModelDto(
     // Discovered rather than registry-supplied for local providers — Ollama's window comes from
     // `/api/show`, and dropping it here leaves the row without one, so no `num_ctx` is ever sent.
     ...(model.contextWindow ? { contextWindow: model.contextWindow } : {}),
+    // The registry owns these for a preset-backed row; only a custom row has nowhere else to get them.
+    ...(!model.presetModelId ? pickDeclaredMetadata(model) : {}),
     ...(providerReasoning ? { providerReasoning } : {})
   }
 }
 
-/** How long optional OpenRouter catalog enrichment may delay a manual add before being skipped. */
+/** How long optional provider catalog enrichment may delay a manual add before being skipped. */
 export const PROVIDER_REASONING_LOOKUP_TIMEOUT_MS = 2000
 
 /**
  * Resolve provider-declared intrinsic reasoning controls for manually added models on providers
- * whose model listing publishes inline reasoning metadata (OpenRouter). Non-OpenRouter providers
+ * whose model listing publishes inline reasoning metadata (OpenRouter, Vercel AI Gateway). Other providers
  * return immediately with zero network traffic so manual add never stalls unrelated gateways.
  */
 export async function resolveProviderReasoningForManualAdd(
@@ -105,7 +119,7 @@ export async function resolveProviderReasoningForManualAdd(
   modelIds: readonly string[]
 ): Promise<Map<string, ProviderReasoningDto>> {
   const reasonings = new Map<string, ProviderReasoningDto>()
-  if (!matchesPreset(provider, SystemProviderIds.openrouter)) {
+  if (!matchesPreset(provider, SystemProviderIds.openrouter) && !matchesPreset(provider, SystemProviderIds.gateway)) {
     return reasonings
   }
 
